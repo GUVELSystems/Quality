@@ -16,7 +16,7 @@ import {
 
 // Filtros independientes por módulo (Auditorías, Internas, Issues)
 const FS = {};
-const blankF = () => ({ q: "", status: "", cls: "", source: "", mine: "", type: "" });
+const blankF = () => ({ q: "", status: "", cls: "", source: "", mine: "", type: "", process: "" });
 const F = new Proxy({}, {
   get: (_, k) => (FS[wsId()] ||= blankF())[k],
   set: (_, k, v) => { (FS[wsId()] ||= blankF())[k] = v; return true; },
@@ -192,8 +192,9 @@ const originLink = (f) => {
   return audit ? `<a href="#/${auditWs(audit)}/audit/${audit.id}">${esc(audit.code)}</a>` : notif ? `<a href="#/issues/notificaciones/${notif.id}">${esc(notif.code)}</a>` : "—";
 };
 /** Proceso auditado, tomado de la auditoría de origen (si la hay y tiene proceso asignado) */
+const findingProcessId = (f) => db.get("audits", f.audit_id)?.process_id || null;
 const processOf = (f) => {
-  const audit = db.get("audits", f.audit_id), proc = audit?.process_id ? db.get("processes", audit.process_id) : null;
+  const proc = findingProcessId(f) ? db.get("processes", findingProcessId(f)) : null;
   return proc ? `${esc(proc.code)} · ${esc(proc.name)}` : "—";
 };
 
@@ -284,7 +285,7 @@ const filtered = () => {
   const q = F.q.toLowerCase(), origin = isIssues() ? currentOrigin() : null;
   const rank = (f) => (db.get("finding_classes", f.class_id)?.days ?? 999);
   return findingsOf(wsId())
-    .filter((f) => (!F.status || stageOf(f) === F.status) && (!F.cls || f.class_id === F.cls) && (origin ? f.source === origin : !F.source || f.source === F.source) && (!F.mine || f.owner_id === db.state.profile.id) && (!F.type || (F.type === "none" ? !findingAuditType(f) : findingAuditType(f) === F.type)) &&
+    .filter((f) => (!F.status || stageOf(f) === F.status) && (!F.cls || f.class_id === F.cls) && (origin ? f.source === origin : !F.source || f.source === F.source) && (!F.mine || f.owner_id === db.state.profile.id) && (!F.type || (F.type === "none" ? !findingAuditType(f) : findingAuditType(f) === F.type)) && (!F.process || findingProcessId(f) === F.process) &&
       (!q || `${f.code} ${f.title} ${f.area || ""}`.toLowerCase().includes(q)))
     .sort((a, b) => (a.status === "cerrado") - (b.status === "cerrado") || (!!overdueKind(b) - !!overdueKind(a)) || rank(a) - rank(b) || (a.due_date || "9").localeCompare(b.due_date || "9"));
 };
@@ -318,6 +319,7 @@ export default {
         <select class="select" data-change="f-filter" data-key="status"><option value="">Todas las etapas</option>${Object.entries(FINDING_STATUS).filter(([k]) => k !== "en_analisis").map(([k, [l]]) => `<option value="${k}" ${F.status === k ? "selected" : ""}>${l}</option>`).join("")}</select>
         <select class="select" data-change="f-filter" data-key="cls"><option value="">Toda clasificación</option>${classes(scopesForWs(wsId())).map((c) => `<option value="${c.id}" ${F.cls === c.id ? "selected" : ""}>${esc(classTag(c))}</option>`).join("")}</select>
         ${wsId() === "auditorias" ? `<select class="select" data-change="f-filter" data-key="type"><option value="">Todo tipo de auditoría</option>${typesOf("auditorias").map((t) => `<option value="${t}" ${F.type === t ? "selected" : ""}>${t}</option>`).join("")}<option value="none" ${F.type === "none" ? "selected" : ""}>Sin auditoría (manuales)</option></select>` : ""}
+        ${wsId() === "auditorias" ? `<select class="select" data-change="f-filter" data-key="process"><option value="">Todo proceso</option>${db.rows("processes").filter((p) => p.active).sort((a, b) => (a.code || "").localeCompare(b.code || "")).map((p) => `<option value="${p.id}" ${F.process === p.id ? "selected" : ""}>${esc(p.code)} · ${esc(p.name)}</option>`).join("")}</select>` : ""}
         ${!issues ? `<select class="select" data-change="f-filter" data-key="source"><option value="">Todo origen</option>${Object.entries(SOURCE).map(([k, [l]]) => `<option value="${k}" ${F.source === k ? "selected" : ""}>${l}</option>`).join("")}</select>` : ""}
         <select class="select" data-change="f-filter" data-key="mine"><option value="">Todos los responsables</option><option value="1" ${F.mine ? "selected" : ""}>Solo los míos</option></select>
         <span class="count">${list.length} registro(s)</span>

@@ -21,7 +21,8 @@ export default {
   id: "dashboard", label: "Dashboard", icon: "dashboard",
   render(root) {
     const t = today(), me = db.state.profile.id;
-    setHead({ eyebrow: "GUVEL Quality", title: "Dashboard", subtitle: tr("dashboardSubtitle") });
+    const firstName = (db.state.profile.full_name || "").trim().split(" ")[0] || "";
+    setHead({ eyebrow: "GUVEL Quality", title: firstName ? `Bienvenido, ${firstName}` : "Dashboard", subtitle: tr("dashboardSubtitle") });
 
     const open = (ws) => findingsOf(ws).filter((f) => f.status !== "cerrado");
     const allOpen = [...open("auditorias"), ...open("internas"), ...open("issues")];

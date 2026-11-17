@@ -12,7 +12,7 @@ import { attachmentsSection, hooks } from "./attachments.js";
 import { userOpts } from "./shared.js";
 import { t as tr } from "../i18n.js";
 
-const F = { q: "", status: "", mine: "" };
+const F = { q: "", status: "", mine: "", process: "" };
 let currentPlanId = null;
 const SEL = {};   // tipo de auditoría elegido por módulo (LPA, Producto…)
 
@@ -314,10 +314,11 @@ function renderLista(root, params) {
   setHead({ title: internal ? tr("internalAudits") : `${tr("auditsOf")} ${type}`, subtitle: tr("allAuditsSubtitle") });
   const ids = new Set(plansOf(ws).filter((p) => p.audit_type === type).map((p) => p.id)), q = F.q.toLowerCase();
   const all = auditsOf(ws).filter((a) => ids.has(a.plan_id));
-  const list = all.filter((a) => (!F.status || auditStatus(a) === F.status) && (!F.mine || a.assigned_to === db.state.profile.id) && (!q || a.code.toLowerCase().includes(q)))
+  const list = all.filter((a) => (!F.status || auditStatus(a) === F.status) && (!F.mine || a.assigned_to === db.state.profile.id) && (!F.process || a.process_id === F.process) && (!q || a.code.toLowerCase().includes(q)))
     .sort((a, b) => b.scheduled_date.localeCompare(a.scheduled_date));
   root.innerHTML = `<div class="stack">${typeTabs(ws, "lista", type)}<div class="panel"><div class="toolbar"><input class="input grow" id="au-q" type="search" placeholder="${tr("searchByFolio")}" value="${esc(F.q)}" data-input="au-q">
       <select class="select" data-change="au-filter" data-key="status"><option value="">${tr("allStatuses")}</option>${Object.entries(AUDIT_STATUS).map(([k, [l]]) => `<option value="${k}" ${F.status === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+      ${!internal ? `<select class="select" data-change="au-filter" data-key="process"><option value="">${tr("allProcesses")}</option>${db.rows("processes").filter((p) => p.active).sort((a, b) => (a.code || "").localeCompare(b.code || "")).map((p) => `<option value="${p.id}" ${F.process === p.id ? "selected" : ""}>${esc(p.code)} · ${esc(p.name)}</option>`).join("")}</select>` : ""}
       <select class="select" data-change="au-filter" data-key="mine"><option value="">${tr("allAuditors")}</option><option value="1" ${F.mine ? "selected" : ""}>${tr("onlyMyAudits")}</option></select><span class="count">${list.length} ${tr("auditsCount")}</span></div>
       ${list.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>${tr("folio")}</th><th>${tr("plan")}</th><th>${tr("scheduledDate")}</th><th>${tr("assignedTo")}</th><th>${tr("formatCol")}</th><th>${tr("statusCol")}</th><th class="num">${tr("resultCol")}</th></tr></thead><tbody>
       ${list.map((a) => { const p = db.get("audit_plans", a.plan_id), f = db.get("forms", a.form_id), proc = a.process_id ? db.get("processes", a.process_id) : null; return `<tr data-action="au-open" data-id="${a.id}"><td class="code">${esc(a.code)}</td><td>${esc(p?.name || p?.code || "—")}${a.level ? `<span class="sub">${esc(levelLabel(a.level))}${proc ? " · " + esc(proc.code) : ""}</span>` : `<span class="sub">${esc(p?.code || "")}</span>`}</td><td>${fmtDate(a.scheduled_date)}</td><td>${esc(db.profileName(a.assigned_to))}</td><td class="mono">${esc(f?.code || "—")}</td><td>${badge(AUDIT_STATUS, auditStatus(a))}</td><td class="num mono">${a.score != null ? Number(a.score).toFixed(0) + "%" : "—"}</td></tr>`; }).join("")}

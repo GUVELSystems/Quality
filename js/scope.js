@@ -37,4 +37,12 @@ export const formsOf = (ws) => db.rows("forms").filter((f) => typesOf(ws).includ
 
 /** Tipo de la auditoría que originó un hallazgo (null si no viene de una auditoría) */
 export const findingAuditType = (f) => { const a = db.get("audits", f?.audit_id); return a ? db.get("audit_plans", a.plan_id)?.audit_type || null : null; };
+/** Datos de identificación de una auditoría: el producto (parte, descripción, línea, cliente) viene de su
+ *  FORMATO; el proceso de la auditoría (process_id o, en internas, process_area_id); el turno, de la visita. */
+export function auditInfo(a) {
+  const form = db.get("forms", a?.form_id), proc = a?.process_id ? db.get("processes", a.process_id) : null;
+  const area = a?.process_area_id ? db.get("areas", a.process_area_id) : null, client = form?.client_id ? db.get("clients", form.client_id) : null;
+  return { form, proc, area, client, part_number: form?.part_number || "", product_name: form?.product_name || "", line: form?.line || "", shift: a?.shift || "" };
+}
+export const SHIFTS = ["1", "2", "3"];
 export const TYPE_ICON = { LPA: "layers", Producto: "box", Proceso: "gear", Sistema: "monitor", Interna: "internal" };

@@ -85,8 +85,9 @@ on("theme", (el) => {
 });
 
 /* ------------------------------ Pantallas de acceso ------------------ */
-/** Marca "GUVEL / QUALITY" geométrica: las dos palabras miden exactamente lo mismo (textLength); GUVEL domina */
-const brandSvg = () => `<svg class="brand-svg" viewBox="0 0 120 44" role="img" aria-label="GUVEL Quality"><text x="0" y="28" textLength="120" lengthAdjust="spacing" class="bs-main">GUVEL</text><text x="0" y="41.5" textLength="120" lengthAdjust="spacing" class="bs-sub">QUALITY</text></svg>`;
+/** Marca "GUVEL / QUALITY SYSTEM" (misma familia que GUVEL Operational): las dos líneas miden exactamente
+ *  lo mismo gracias a textLength; GUVEL en serif con tracking amplio, el subtítulo en mayúsculas cian */
+const brandSvg = () => `<svg class="brand-svg" viewBox="0 0 120 44" role="img" aria-label="GUVEL Quality System"><text x="0" y="26" textLength="120" lengthAdjust="spacing" class="bs-main">GUVEL</text><text x="1" y="41" textLength="118" lengthAdjust="spacing" class="bs-sub">QUALITY SYSTEM</text></svg>`;
 const authBrand = `<div class="auth-brand"><img src="assets/guvel-logo.png" alt="">${brandSvg()}</div>`;
 const msg = (m, err) => (m ? `<div class="auth-msg ${err ? "error" : ""}" role="${err ? "alert" : "status"}">${esc(m)}</div>` : "");
 
@@ -356,3 +357,7 @@ initInstallButton(() => { const b = document.getElementById("pwaInstallBtn"); if
     showLogin("No se pudo conectar con Supabase: " + e.message);
   }
 })();
+
+// Capa de diseño (barra superior, ajustes, cursor neón) y Yume AI
+import "./sage.js";
+import "./yume.js";

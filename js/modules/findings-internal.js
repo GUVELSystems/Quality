@@ -26,7 +26,7 @@ import {
 } from "../workflow.js";
 import { exportFinding8D4D } from "../pdf8d.js";
 
-const staff = () => db.activeProfiles().filter((p) => ["admin", "manager", "auditor"].includes(p.role));
+const staff = () => db.activeProfiles().filter((p) => ["admin", "manager", "supervisor", "auditor"].includes(p.role));
 const drafts = {};                         // texto sin guardar: `${id}:${campo}`
 const tplState = {};                       // plantilla elegida y datos sin guardar: `${id}:${kind}`
 let tick = null;
@@ -251,7 +251,8 @@ function legacyEditFinding(f) {
       { name: "source", label: "Origen", type: "select", required: true, options: mapOpts(SOURCE) },
       { name: "class_id", label: "Clasificación", type: "select", required: true, options: classOptions(scopesForWs(f.module)) },
       { name: "area_id", label: "Área", type: "select", options: areaOptions() },
-      { name: "owner_id", label: "Responsable", type: "select", options: staff().map((p) => [p.id, p.full_name]) },
+      // Reasignar el responsable es solo de Administrador (lo exige el trigger enforce_finding_workflow)
+      ...(db.can.admin ? [{ name: "owner_id", label: "Responsable", type: "select", options: staff().map((p) => [p.id, p.full_name]) }] : []),
       { name: "classification_id", label: "Categoría", type: "select", options: catOpts("categoria_hallazgo") },
     ],
     onSubmit: async (v) => { await db.update("findings", f.id, { ...v, area: db.get("areas", v.area_id)?.name || null }); toast("Hallazgo actualizado", "ok"); paint(); },
@@ -322,7 +323,7 @@ onChange("lif-tpl-pick", (el) => { tplDraftFor(fnd(el.dataset.id), el.dataset.ki
 /* =====================================================================
    Flujo 8D / 4D (nuevo) · Registro → Detalles → Solicitud → D1…D8/D4 → Verificación
    ===================================================================== */
-const staffAll = () => db.activeProfiles().filter((p) => ["admin", "manager", "auditor"].includes(p.role));
+const staffAll = () => db.activeProfiles().filter((p) => ["admin", "manager", "supervisor", "auditor"].includes(p.role));
 const gridFieldId = (key) => `g_${key}`;
 /** Lo que hay escrito en cada tabla AHORA MISMO (aunque no se haya guardado): evita que un repintado
  *  de fondo (reloj del milestone, refresco al subir una evidencia…) borre lo que la persona ya tecleó. */

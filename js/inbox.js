@@ -51,8 +51,8 @@ export function inboxItems() {
     if (o.owner_id !== me || ["implementada", "descartada"].includes(o.status) || !o.due_date || o.due_date >= t) continue;
     mark({ ws: "oportunidades", kind: "opp", tone: "danger", title: `Oportunidad vencida · ${o.code}`, detail: `${o.title} · objetivo ${fmtDate(o.due_date)}`, href: "oportunidades", at: o.due_date, ref: o.id });
   }
-  // Solicitudes de inspección pendientes: solo admin/manager las ven aquí (al supervisor le llega por correo)
-  if (db.can.admin || db.state.profile.role === "manager") {
+  // Solicitudes de inspección pendientes: las ve quien gestiona Quality Control (admin, manager y supervisor)
+  if (db.can.qcManage) {
     for (const r of db.rows("inspection_requests")) {
       if (r.status !== "pendiente") continue;
       mark({ ws: "inspecciones", kind: "inspection", tone: "warn", title: `Solicitud pendiente · ${r.code}`, detail: `${r.part_number} · ${r.requester_name}`, href: "inspecciones/solicitudes", at: (r.created_at || t).slice(0, 10), ref: r.id });

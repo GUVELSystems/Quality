@@ -43,7 +43,14 @@ function editor(form) {
       <label class="field"><span>Versión</span><input class="input" name="version" value="${esc(form?.version || "1.0")}"></label>
       <label class="check" style="align-self:end;height:38px"><input type="checkbox" name="active" ${form?.active === false ? "" : "checked"}> Formato activo</label>
       <label class="field" id="fm-process-wrap"><span>Proceso a auditar</span><select class="select" name="process_area_id"><option value="">— Proceso —</option>${activeAreas().map((a) => `<option value="${a.id}" ${a.id === form?.process_area_id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>
-      <label class="field" id="fm-standard-wrap"><span>Norma aplicable</span><select class="select" name="standard_id"><option value="">— Norma —</option>${db.rows("standards").filter((s) => s.active).map((s) => `<option value="${s.id}" ${s.id === form?.standard_id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label></form>
+      <label class="field" id="fm-standard-wrap"><span>Norma aplicable</span><select class="select" name="standard_id"><option value="">— Norma —</option>${db.rows("standards").filter((s) => s.active).map((s) => `<option value="${s.id}" ${s.id === form?.standard_id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
+      <div class="span-2 fm-product" style="display:contents">
+        <div class="section-title span-2" style="margin:6px 0 0"><span>Producto auditado</span><small class="muted" style="font-weight:400">Cada auditoría que use este formato hereda estos datos.</small></div>
+        <label class="field"><span>Número de parte</span><input class="input" name="part_number" value="${esc(form?.part_number || "")}" placeholder="AN-4471"></label>
+        <label class="field"><span>Producto / descripción</span><input class="input" name="product_name" value="${esc(form?.product_name || "")}" placeholder="Carcasa de aluminio"></label>
+        <label class="field"><span>Línea / celda</span><input class="input" name="line" value="${esc(form?.line || "")}" placeholder="Línea 2 · Inyección"></label>
+        <label class="field"><span>Cliente</span><select class="select" name="client_id"><option value="">— Cliente —</option>${db.rows("clients").filter((c) => c.active !== false).map((c) => `<option value="${c.id}" ${c.id === form?.client_id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
+      </div></form>
       <div class="section-title"><span>Preguntas del checklist</span><button type="button" class="btn sm" id="fm-add">${icon("plus")} Agregar pregunta</button></div>
       <div id="fm-items"></div>
       <p id="fm-note" class="muted hidden" style="margin-top:10px;font-size:13px"><b>«Dimensión Variable»:</b> en la auditoría no se responde Cumple / No cumple, sino que se captura el valor medido; si queda fuera de nominal ± tolerancia se marca en rojo. <b>«Dimensión Atributo»:</b> características de pasa/no pasa (roscas, go/no-go…); se responde OK / NO OK. <b>«Inspección»</b> se responde Cumple / No cumple, como siempre.</p>
@@ -78,6 +85,7 @@ function editor(form) {
     const I = head().elements.audit_type.value === "Interna";
     dlg.el.querySelector("#fm-process-wrap").classList.toggle("hidden", !I);
     dlg.el.querySelector("#fm-standard-wrap").classList.toggle("hidden", !I);
+    dlg.el.querySelectorAll(".fm-product > *").forEach((el) => el.classList.toggle("hidden", I));   // internas: se audita un proceso, no un producto
   };
 
   paint();
@@ -110,7 +118,13 @@ function editor(form) {
     err.classList.add("hidden");
     e.target.disabled = true;
     try {
-      await saveForm(form, { code: f.elements.code.value.trim(), name: f.elements.name.value.trim(), audit_type: f.elements.audit_type.value, version: f.elements.version.value.trim() || "1.0", active: f.elements.active.checked }, clean);
+      const el = f.elements, internal = el.audit_type.value === "Interna", val = (k) => el[k].value.trim() || null;
+      await saveForm(form, {
+        code: el.code.value.trim(), name: el.name.value.trim(), audit_type: el.audit_type.value, version: el.version.value.trim() || "1.0", active: el.active.checked,
+        // Antes no se guardaban: se elegían en el formulario pero no viajaban a la base
+        ...(internal ? { process_area_id: val("process_area_id"), standard_id: val("standard_id") }
+          : { part_number: val("part_number"), product_name: val("product_name"), line: val("line"), client_id: val("client_id") }),
+      }, clean);
       toast("Formato guardado", "ok"); dlg.close(); await rerender();
     } catch (ex) { err.textContent = ex.message; err.classList.remove("hidden"); e.target.disabled = false; }
   });
@@ -125,8 +139,8 @@ export default {
   render(root) {
     setHead({ title: "Formatos", subtitle: `Checklists que se usan al ejecutar las auditorías de ${WS_LABEL[wsId()]}.`, actions: db.can.manage ? `<button class="btn primary" data-action="fm-new">${icon("plus")} Nuevo formato</button>` : "" });
     const types = typesOf(wsId()), list = formsOf(wsId()).filter((f) => !F.type || f.audit_type === F.type).sort((a, b) => a.code.localeCompare(b.code));
-    root.innerHTML = `<div class="panel">${types.length > 1 ? `<div class="toolbar"><select class="select" data-change="fm-filter"><option value="">Todos los tipos</option>${types.map((t) => `<option ${F.type === t ? "selected" : ""}>${t}</option>`).join("")}</select><span class="count">${list.length} formato(s)</span></div>` : ""}${list.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Formato</th><th>Nombre</th><th>Tipo</th><th>Versión</th><th class="num">Preguntas</th><th>Estado</th></tr></thead><tbody>
-      ${list.map((f) => { const n = itemsOf(f.id), nd = n.filter(isDimension).length; return `<tr data-action="fm-edit" data-id="${f.id}"><td class="code">${esc(f.code)}</td><td><span class="title">${esc(f.name)}</span></td><td>${pill(f.audit_type, "info")}</td><td class="mono">v${esc(f.version)}</td><td class="num mono">${n.length}${nd ? ` <span class="muted">(${nd} dimensión)</span>` : ""}${n.some((i) => i.critical) ? ` <span class="muted">(${n.filter((i) => i.critical).length} críticas)</span>` : ""}</td><td>${pill(f.active ? "Activo" : "Inactivo", f.active ? "ok" : "neutral")}</td></tr>`; }).join("")}
+    root.innerHTML = `<div class="panel">${types.length > 1 ? `<div class="toolbar"><select class="select" data-change="fm-filter"><option value="">Todos los tipos</option>${types.map((t) => `<option ${F.type === t ? "selected" : ""}>${t}</option>`).join("")}</select><span class="count">${list.length} formato(s)</span></div>` : ""}${list.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Formato</th><th>Nombre</th><th>Parte · Línea</th><th>Tipo</th><th>Versión</th><th class="num">Preguntas</th><th>Estado</th></tr></thead><tbody>
+      ${list.map((f) => { const n = itemsOf(f.id), nd = n.filter(isDimension).length; return `<tr data-action="fm-edit" data-id="${f.id}"><td class="code">${esc(f.code)}</td><td><span class="title">${esc(f.name)}</span>${f.product_name ? `<span class="sub">${esc(f.product_name)}</span>` : ""}</td><td>${f.part_number || f.line ? `<span class="mono">${esc(f.part_number || "—")}</span><span class="sub">${esc(f.line || "")}</span>` : '<span class="muted">—</span>'}</td><td>${pill(f.audit_type, "info")}</td><td class="mono">v${esc(f.version)}</td><td class="num mono">${n.length}${nd ? ` <span class="muted">(${nd} dimensión)</span>` : ""}${n.some((i) => i.critical) ? ` <span class="muted">(${n.filter((i) => i.critical).length} críticas)</span>` : ""}</td><td>${pill(f.active ? "Activo" : "Inactivo", f.active ? "ok" : "neutral")}</td></tr>`; }).join("")}
       </tbody></table></div>` : empty("Sin formatos", "Crea tu primer formato de auditoría.", "form")}</div>`;
   },
 };

@@ -435,7 +435,9 @@ export default {
     const sub = params?.[0] || "solicitudes";
     const isDetail = (sub === "formato" || sub === "registro") && params[1];
     if (!isDetail) {
-      setHead({ title: "Inspecciones", subtitle: "Solicitudes, registros y formatos de inspección dimensional.", actions: "" });
+      // El Kiosko es la pantalla pública (sin iniciar sesión) donde Producción levanta sus solicitudes
+      const kioskUrl = `kiosk.html${db.rows("companies").find((c) => c.id === db.state.profile?.company_id)?.slug ? "?empresa=" + db.rows("companies").find((c) => c.id === db.state.profile.company_id).slug : ""}`;
+      setHead({ title: "Inspecciones", subtitle: "Solicitudes, registros y formatos de inspección dimensional.", actions: `<a class="btn" href="${kioskUrl}" target="_blank" rel="noopener">${icon("monitor")} Abrir Kiosko de solicitudes</a>` });
       root.innerHTML = `<div class="type-tabs" role="tablist">
         ${[["solicitudes", "Solicitudes"], ["registros", "Registros"], ["formatos", "Formatos"]].map(([id, l]) => `<a href="#/inspecciones/${id}" class="type-tab ${sub === id ? "active" : ""}">${esc(l)}</a>`).join("")}
       </div><div id="insp-sub" style="margin-top:14px"></div>`;

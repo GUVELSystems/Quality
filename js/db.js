@@ -34,7 +34,7 @@ const CASCADE = {
 export const state = { session: null, profile: null, data: {}, demo: isDemo, authIntent: null, authError: null, otp: null };
 export const siteUrl = () => (location.origin + location.pathname).replace(/index\.html$/, "");
 let sb = null;
-const LS_DATA = "guvel_quality_demo_v1";
+const LS_DATA = "guvel_quality_demo_v2";   // v2: datos de ejemplo con parte/línea, turnos y formatos de inspección
 const LS_SESSION = "guvel_quality_demo_session";
 const LS_REMEMBER = "guvel-remember";
 

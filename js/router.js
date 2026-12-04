@@ -25,8 +25,10 @@ export const navigate = (path) => { location.hash = "#/" + path; };
 /** Reemplaza el hash sin disparar render (útil tras abrir un detalle) */
 export const replaceHash = (path) => history.replaceState(null, "", "#/" + path);
 
-let afterRender = () => {};
-export const onAfterRender = (fn) => { afterRender = fn; };
+// Varios oyentes después de cada render (el shell y la capa de diseño/Yume AI)
+const afterFns = [];
+const afterRender = () => afterFns.forEach((fn) => { try { fn(); } catch (e) { console.error(e); } });
+export const onAfterRender = (fn) => { afterFns.push(fn); };
 
 export function setHead({ eyebrow, title, subtitle = "", actions = "" }) {
   const w = getWs(cur.ws), tab = w?.tabs.find((t) => t.id === cur.tab);
@@ -80,6 +82,8 @@ export async function renderRoute(scroll = true) {
   }
   if ((parts[0] === "calidad" || parts[0] === "inspecciones") && !db.can.qualityControl) { parts = ["dashboard"]; replaceHash(parts.join("/")); }
   if (db.can.viewerOnly && parts[0] !== "dashboard" && db.state.profile?.company_id) { parts = ["dashboard"]; replaceHash(parts.join("/")); }
+  // Configuración no aparece en el menú de Auditor/Supervisor: tampoco se abre escribiendo la dirección
+  if (parts[0] === "config" && db.can.auditorOnly) { parts = ["dashboard"]; replaceHash(parts.join("/")); }
   const w = getWs(parts[0]) || getWs("dashboard");
   const tab = w.tabs.find((t) => t.id === parts[1]) || w.tabs[0];
   const canonical = w.hideTabs ? parts[0] === w.id : parts[0] === w.id && parts[1] === tab.id;

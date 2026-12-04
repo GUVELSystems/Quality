@@ -71,9 +71,12 @@ Resumen:
 | Rol | Permisos |
 |---|---|
 | `admin` | Todo, incluida la gestión de usuarios. |
-| `quality_manager` | Todo lo operativo, catálogos, formularios y borrado de registros. |
-| `auditor` | Crear y editar auditorías, hallazgos, acciones, notificaciones, riesgos y oportunidades. |
+| `manager` | Todo lo operativo, catálogos, formularios y borrado de registros. |
+| `supervisor` | Trabaja lo que tiene asignado (como el auditor) y gestiona Inspecciones. Requiere `supabase/26_supervisor_and_permissions.sql`. |
+| `auditor` | Realiza sus auditorías y trabaja sus hallazgos y acciones; solo ve lo suyo. |
 | `viewer` | Solo lectura. |
+
+> Actualización v2 (diseño nuevo, Yume AI, reportes HTML, Kiosko con etiquetas): ver [`docs/MIGRACION_V2.md`](docs/MIGRACION_V2.md).
 
 ### Evidencias: notas
 - Límite de **10 MB** por archivo (configurable en `04_attachments.sql` y `MAX_BYTES` de `js/db.js`). En **modo demo** el límite es 1.5 MB porque se guarda en el navegador.

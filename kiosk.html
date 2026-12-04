@@ -2,151 +2,232 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Solicitud de inspección · GUVEL Quality</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1b2d">
+<title>Kiosko de solicitudes · GUVEL Quality</title>
 <link rel="icon" href="assets/icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="css/tokens.css">
 <style>
+  /* Kiosko: pantalla pública para tableta o celular en piso. Botones y campos grandes (dedo, guante). */
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--sans); display: flex; flex-direction: column; align-items: center; padding: 32px 16px 60px; }
-  .k-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; }
-  .k-brand img { height: 34px; }
-  .k-brand b { font-size: 18px; letter-spacing: .02em; }
-  .k-card { width: 100%; max-width: 640px; background: var(--surface); border: 1px solid var(--line); padding: 28px 28px 24px; }
-  .k-card h1 { font-size: 22px; margin: 0 0 4px; }
-  .k-card p.lead { color: var(--text-2); margin: 0 0 22px; font-size: 14px; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--sans); display: flex; flex-direction: column; align-items: center;
+    padding: max(24px, env(safe-area-inset-top)) 16px max(40px, env(safe-area-inset-bottom)); -webkit-font-smoothing: antialiased; }
+  .k-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+  .k-brand img { height: 44px; border-radius: 12px; }
+  .k-brand b { display: block; font-size: 19px; font-weight: 800; letter-spacing: .04em; }
+  .k-brand small { color: var(--text-2); font-size: 13px; }
+  .k-card { width: 100%; max-width: 680px; background: var(--surface); border-radius: 26px; box-shadow: 0 1px 2px rgba(15,27,45,.05), 0 12px 32px rgba(15,27,45,.08); padding: 28px; animation: kIn .35s cubic-bezier(.2,.8,.2,1); }
+  @keyframes kIn { from { opacity: 0; transform: translateY(10px); } }
+  .k-card h1 { font-size: 26px; font-weight: 700; margin: 0 0 4px; letter-spacing: -.01em; }
+  .k-card p.lead { color: var(--text-2); margin: 0 0 22px; font-size: 15px; }
+  .k-steps { display: flex; gap: 6px; margin: 0 0 18px; }
+  .k-steps i { flex: 1; height: 6px; border-radius: 99px; background: var(--surface-3); }
+  .k-steps i.on { background: var(--flow); }
   .k-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
-  .k-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .k-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   .k-field.span2 { grid-column: 1 / -1; }
-  .k-field label { font-size: 13.5px; font-weight: 500; color: var(--text-2); }
+  .k-field label { font-size: 14px; font-weight: 600; color: var(--text-2); }
   .k-field label i { color: var(--stop-ink); font-style: normal; }
-  .k-field input, .k-field select, .k-field textarea {
-    width: 100%; min-height: 38px; padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--r);
-    background: var(--surface); color: var(--ink); font: inherit;
-  }
-  .k-field textarea { min-height: 70px; resize: vertical; }
-  .k-field input:focus, .k-field select:focus, .k-field textarea:focus { outline: none; border-color: var(--flow); box-shadow: 0 0 0 1px var(--flow); }
-  .k-part-name { font-size: 13px; color: var(--text-2); margin-top: 2px; min-height: 16px; }
-  .k-submit { margin-top: 22px; width: 100%; min-height: 44px; background: var(--ink); color: var(--surface); border: 0; border-radius: var(--r); font: inherit; font-weight: 600; font-size: 15px; cursor: pointer; }
-  .k-submit:hover { background: var(--navy-3); }
-  .k-submit:disabled { opacity: .5; cursor: default; }
-  .k-msg { margin-top: 14px; padding: 10px 12px; font-size: 14px; border-left: 3px solid var(--flow); background: var(--flow-soft); color: var(--ink); display: none; }
-  .k-msg.show { display: block; }
-  .k-msg.error { border-left-color: var(--stop); background: var(--stop-soft); }
-  .k-msg.ok { border-left-color: var(--ok); background: var(--ok-soft); }
-  .k-success { text-align: center; padding: 30px 10px; }
-  .k-success svg { width: 48px; height: 48px; color: var(--ok-ink); margin-bottom: 12px; }
-  .k-success h2 { font-size: 20px; margin: 0 0 8px; }
-  .k-success p { color: var(--text-2); margin: 0; }
-  .k-again { margin-top: 20px; background: transparent; border: 1px solid var(--line); color: var(--ink); padding: 9px 16px; border-radius: var(--r); font: inherit; cursor: pointer; }
+  .k-field input, .k-field select, .k-field textarea { width: 100%; min-height: 52px; padding: 10px 14px; border: 2px solid transparent; border-radius: 14px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 16px; }
+  .k-field textarea { min-height: 90px; resize: vertical; }
+  .k-field input:focus, .k-field select:focus, .k-field textarea:focus { outline: none; border-color: var(--flow); background: var(--surface); }
+  .k-parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .k-part { min-height: 74px; padding: 12px 14px; border: 2px solid transparent; border-radius: 16px; background: var(--surface-2); color: var(--ink); text-align: left; font: inherit; cursor: pointer; transition: transform .15s, border-color .15s, background .15s; }
+  .k-part b { display: block; font-size: 16px; font-variant-numeric: tabular-nums; } .k-part span { display: block; font-size: 13px; color: var(--text-2); line-height: 1.3; margin-top: 2px; }
+  .k-part:hover { transform: translateY(-1px); }
+  .k-part[aria-pressed="true"] { border-color: var(--flow); background: var(--flow-soft); }
+  .k-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .k-chip { min-height: 48px; padding: 0 18px; border: 2px solid transparent; border-radius: 99px; background: var(--surface-2); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+  .k-chip[aria-pressed="true"] { border-color: var(--flow); background: var(--flow-soft); }
+  .k-submit { margin-top: 24px; width: 100%; min-height: 58px; background: #0F1B2D; color: #fff; border: 0; border-radius: 16px; font: inherit; font-weight: 700; font-size: 17px; cursor: pointer; transition: transform .15s; }
+  .k-submit:hover { transform: translateY(-1px); }
+  .k-submit:disabled { opacity: .5; cursor: default; transform: none; }
+  .k-msg { margin-top: 14px; padding: 12px 14px; font-size: 15px; border-radius: 14px; background: var(--flow-soft); color: var(--ink); display: none; }
+  .k-msg.show { display: block; } .k-msg.error { background: var(--stop-soft); }
+  .k-success { text-align: center; padding: 30px 10px 10px; }
+  .k-success .k-ok { width: 76px; height: 76px; margin: 0 auto 16px; border-radius: 50%; display: grid; place-items: center; background: var(--ok-soft); color: var(--ok-ink); animation: pop .5s cubic-bezier(.3,1.5,.5,1); }
+  .k-success .k-ok svg { width: 40px; height: 40px; }
+  @keyframes pop { from { transform: scale(.4); opacity: 0; } }
+  .k-success h2 { font-size: 24px; margin: 0 0 8px; } .k-success p { color: var(--text-2); margin: 0; }
+  .k-folio { display: inline-block; margin: 14px 0 0; padding: 8px 16px; border-radius: 99px; background: var(--surface-2); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+  .k-again { margin-top: 22px; min-height: 52px; padding: 0 22px; background: var(--surface-2); border: 0; color: var(--ink); border-radius: 14px; font: inherit; font-weight: 600; cursor: pointer; }
   .k-empty { text-align: center; padding: 40px 10px; color: var(--text-2); }
-  .k-foot { margin-top: 20px; font-size: 12.5px; color: var(--text-3); }
+  .k-gear { position: fixed; top: max(14px, env(safe-area-inset-top)); right: 14px; width: 48px; height: 48px; border: 0; border-radius: 50%; background: var(--surface); color: var(--text-2); box-shadow: 0 4px 14px rgba(15,27,45,.12); font-size: 22px; cursor: pointer; display: grid; place-items: center; transition: transform .3s; }
+  .k-gear:hover { transform: rotate(60deg); color: var(--ink); }
+  .k-label { margin: 18px auto 0; display: grid; gap: 8px; justify-items: center; }
+  .k-label canvas { width: min(260px, 70vw); height: auto; image-rendering: pixelated; background: #fff; border-radius: 6px; box-shadow: 0 6px 20px rgba(15,27,45,.16); }
+  .k-print { font-size: 14px; font-weight: 600; } .k-print.ok { color: var(--ok-ink); } .k-print.bad { color: var(--stop-ink); }
+  .k-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .k-foot { margin-top: 18px; font-size: 13px; color: var(--text-3); text-align: center; }
+  @media (max-width: 560px) { .k-grid { grid-template-columns: 1fr; } .k-card { padding: 22px 18px; border-radius: 22px; } .k-card h1 { font-size: 22px; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
-  <div class="k-brand"><img src="assets/icons/icon-192.png" alt=""><b>GUVEL QUALITY</b></div>
-  <div class="k-card" id="card">
-    <div class="k-empty">Cargando…</div>
-  </div>
+  <div class="k-brand"><img src="assets/icons/icon-192.png" alt=""><div><b>GUVEL QUALITY</b><small>Kiosko de solicitudes de inspección</small></div></div>
+  <div class="k-card" id="card"><div class="k-empty">Cargando…</div></div>
   <div class="k-foot" id="foot"></div>
+  <button class="k-gear" id="gear" type="button" title="Etiquetas e impresora" aria-label="Configuración de etiquetas e impresora">⚙</button>
 
 <script type="module">
 import { CONFIG, isDemo } from "./js/config.js";
+import { loadSettings, printLabel, renderLabel } from "./js/label/label.js";
+import { openLabelSettings, askPin, PREVIEW_PAGE } from "./js/label/designer.js";
+import { pieceLink } from "./js/label/link.js";
+
+let labels = loadSettings();   // diseño e impresora de ESTE equipo
+document.getElementById("gear").addEventListener("click", async () => { if (await askPin(labels)) openLabelSettings(labels, (s) => (labels = s)); });
 
 const card = document.getElementById("card");
 const foot = document.getElementById("foot");
+const SERVICE_TYPES = ["Primera pieza", "Dimensional completo", "Recurrente", "Layout", "Otro"];
+const DEMO_KEY = "guvel_quality_demo_v2";   // mismos datos que el portal en modo demo (js/db.js · LS_DATA)
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 /** quality.guvelsystems.com → "guvel" · quality.<slug>.guvelsystems.com → "<slug>" */
 function slugFromHost(hostname = location.hostname) {
   if (hostname === "quality.guvelsystems.com") return "guvel";
   const m = /^quality\.([a-z0-9-]+)\.guvelsystems\.com$/.exec(hostname);
   if (m) return m[1];
-  const q = new URLSearchParams(location.search).get("empresa");   // pruebas locales: ?empresa=slug
-  return q || null;
+  return new URLSearchParams(location.search).get("empresa") || null;   // pruebas locales: ?empresa=slug
 }
 
-const SERVICE_TYPES = ["Primera pieza", "Dimensional completo", "Recurrente", "Layout", "Otro"];
-
-async function boot() {
-  const slug = slugFromHost();
-  if (!slug) { card.innerHTML = `<div class="k-empty">No se pudo identificar la empresa de este enlace.</div>`; return; }
-  if (isDemo) { card.innerHTML = `<div class="k-empty">Este Kiosk necesita estar conectado a Supabase (modo demo no soportado aquí).</div>`; return; }
-
+/* ---------------------- Fuente de datos: Supabase o demo ---------------------- */
+async function supabaseSource(slug) {
   await new Promise((res, rej) => { const el = document.createElement("script"); el.src = "js/vendor/supabase.umd.js"; el.onload = res; el.onerror = () => rej(new Error("No se pudo cargar la librería")); document.head.append(el); });
   const sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
-
   const [{ data: companyId, error: e1 }, { data: parts, error: e2 }] = await Promise.all([
     sb.rpc("company_id_by_slug", { p_slug: slug }),
     sb.rpc("inspection_kiosk_parts", { p_slug: slug }),
   ]);
-  if (e1 || !companyId) { card.innerHTML = `<div class="k-empty">No encontramos una empresa para este enlace.</div>`; return; }
-  if (e2) { card.innerHTML = `<div class="k-empty">No se pudieron cargar los números de parte. Intenta de nuevo más tarde.</div>`; return; }
-  foot.textContent = `Solicitudes de inspección — ${slug}`;
+  if (e1 || !companyId) throw new Error("No encontramos una empresa para este enlace.");
+  if (e2) throw new Error("No se pudieron cargar los números de parte. Intenta de nuevo más tarde.");
+  return {
+    label: slug, parts,
+    async submit(payload) {
+      const id = crypto.randomUUID();   // se genera aquí (y no con RETURNING) porque el Kiosko no tiene permiso de leer
+      const { error } = await sb.from("inspection_requests").insert({ ...payload, id, company_id: companyId, status: "pendiente" });
+      if (error) throw error;
+      // Aviso por correo a los Supervisores — si falla, la solicitud ya quedó guardada de todas formas
+      try { await sb.functions.invoke("notify-new-inspection-request", { body: { request_id: id, site_url: location.origin } }); } catch {}
+      // El folio lo asigna la base de datos y el Kiosko no puede leer la tabla: se pide solo el folio de ESTA
+      // solicitud con una función pública (kiosk_request_code). Si aún no existe, la etiqueta usa la referencia corta.
+      try { const { data } = await sb.rpc("kiosk_request_code", { p_id: id }); if (data) return data; } catch {}
+      return `REF-${id.slice(0, 8).toUpperCase()}`;
+    },
+    company: slug,
+  };
+}
+/** Modo demo: escribe en los mismos datos locales que usa el portal (mismo navegador) */
+function demoSource() {
+  const load = () => { try { return JSON.parse(localStorage.getItem(DEMO_KEY) || "null"); } catch { return null; } };
+  const d = load();
+  if (!d?.tables) throw new Error("Abre primero el portal en este mismo navegador (modo demo) para crear los datos de ejemplo; después regresa al Kiosko.");
+  const company = d.tables.companies?.[0]?.id || "co-guvel";
+  return {
+    company: d.tables.companies?.[0]?.name || "GUVEL",
+    label: "modo demo · datos de este navegador",
+    parts: (d.tables.inspection_formats || []).filter((f) => f.active !== false).map((f) => ({ format_id: f.id, part_number: f.part_number, part_name: f.part_name })),
+    async submit(payload) {
+      const db = load(); db.tables.inspection_requests ||= [];
+      // Folio con la misma regla que js/db.js (SOL-AÑO-0001, contador por empresa y año)
+      const yr = new Date().getFullYear(), key = `${company}:SOL:${yr}`;
+      db.counters[key] = (db.counters[key] ?? db.counters.SOL ?? 0) + 1;
+      const code = `SOL-${yr}-${String(db.counters[key]).padStart(4, "0")}`;
+      db.tables.inspection_requests.push({ ...payload, id: crypto.randomUUID(), code, company_id: company, status: "pendiente", created_at: new Date().toISOString() });
+      localStorage.setItem(DEMO_KEY, JSON.stringify(db));
+      return code;
+    },
+  };
+}
 
-  if (!parts.length) {
-    card.innerHTML = `<h1>Solicitud de inspección</h1><div class="k-empty">Todavía no hay números de parte disponibles para inspección. Contacta a Calidad.</div>`;
-    return;
-  }
+/* ---------------------------------- Pantalla ---------------------------------- */
+async function boot() {
+  card.innerHTML = `<div class="k-empty">Cargando…</div>`;
+  let src;
+  try {
+    if (isDemo) src = demoSource();
+    else { const slug = slugFromHost(); if (!slug) throw new Error("No se pudo identificar la empresa de este enlace."); src = await supabaseSource(slug); }
+  } catch (e) { card.innerHTML = `<div class="k-empty">${esc(e.message)}</div>`; return; }
+  foot.textContent = `Solicitudes de inspección — ${src.label}`;
+  if (!src.parts.length) { card.innerHTML = `<h1>Solicitud de inspección</h1><div class="k-empty">Todavía no hay números de parte disponibles para inspección. Contacta a Calidad.</div>`; return; }
 
+  const st = { format_id: "", service_type: "", shift: "" };
   card.innerHTML = `
+    <div class="k-steps"><i class="on"></i><i></i><i></i></div>
     <h1>Solicitud de inspección</h1>
-    <p class="lead">Completa los datos para solicitar una inspección dimensional.</p>
+    <p class="lead">Elige la pieza, dinos qué necesitas y quién lo pide. Calidad recibe el aviso al instante.</p>
     <form id="kf" novalidate>
       <div class="k-grid">
-        <div class="k-field"><label>Solicitante — nombre <i>*</i></label><input name="requester_name" required></div>
-        <div class="k-field"><label>Solicitante — correo <i>*</i></label><input type="email" name="requester_email" required></div>
-        <div class="k-field"><label>Turno</label><select name="shift"><option value="">— Elegir —</option><option>1</option><option>2</option><option>3</option></select></div>
-        <div class="k-field"><label>Cantidad</label><input type="number" min="0" name="quantity"></div>
-        <div class="k-field"><label>No. de lote</label><input name="lot_number"></div>
-        <div class="k-field"><label>Orden de compra</label><input name="purchase_order"></div>
-        <div class="k-field span2">
-          <label>Número de parte <i>*</i></label>
-          <select name="format_id" required><option value="">— Elegir número de parte —</option>${parts.map((p) => `<option value="${p.format_id}" data-name="${esc(p.part_name)}">${esc(p.part_number)}</option>`).join("")}</select>
-          <div class="k-part-name" id="partName"></div>
-        </div>
+        <div class="k-field span2"><label>Número de parte <i>*</i></label>
+          <div class="k-parts" id="parts">${src.parts.map((p) => `<button type="button" class="k-part" data-id="${esc(p.format_id)}" aria-pressed="false"><b>${esc(p.part_number)}</b><span>${esc(p.part_name)}</span></button>`).join("")}</div></div>
+        <div class="k-field span2"><label>Servicio de inspección</label><div class="k-chips" data-pick="service_type">${SERVICE_TYPES.map((s) => `<button type="button" class="k-chip" data-v="${esc(s)}" aria-pressed="false">${esc(s)}</button>`).join("")}</div></div>
+        <div class="k-field"><label>Cantidad</label><input type="number" inputmode="numeric" min="0" name="quantity"></div>
+        <div class="k-field"><label>No. de lote</label><input name="lot_number" autocapitalize="characters"></div>
         <div class="k-field"><label>No. de operación</label><input name="operation_no"></div>
-        <div class="k-field"><label>Servicio de inspección</label><select name="service_type"><option value="">— Elegir —</option>${SERVICE_TYPES.map((s) => `<option>${esc(s)}</option>`).join("")}</select></div>
-        <div class="k-field span2"><label>Comentarios / Indicaciones</label><textarea name="comments"></textarea></div>
+        <div class="k-field"><label>Orden de compra</label><input name="purchase_order"></div>
+        <div class="k-field span2"><label>Turno</label><div class="k-chips" data-pick="shift">${["1", "2", "3"].map((s) => `<button type="button" class="k-chip" data-v="${s}" aria-pressed="false">Turno ${s}</button>`).join("")}</div></div>
+        <div class="k-field"><label>Tu nombre <i>*</i></label><input name="requester_name" autocomplete="name" required></div>
+        <div class="k-field"><label>Tu correo <i>*</i></label><input type="email" inputmode="email" name="requester_email" autocomplete="email" required></div>
+        <div class="k-field span2"><label>Comentarios / indicaciones</label><textarea name="comments"></textarea></div>
       </div>
       <div class="k-msg" id="msg"></div>
       <button class="k-submit" type="submit" id="submitBtn">Enviar solicitud</button>
     </form>`;
 
-  const form = document.getElementById("kf"), msg = document.getElementById("msg"), btn = document.getElementById("submitBtn");
-  form.querySelector('[name="format_id"]').addEventListener("change", (e) => {
-    const opt = e.target.selectedOptions[0];
-    document.getElementById("partName").textContent = opt?.dataset.name ? `Pieza: ${opt.dataset.name}` : "";
-  });
+  const form = document.getElementById("kf"), msg = document.getElementById("msg"), btn = document.getElementById("submitBtn"), steps = card.querySelectorAll(".k-steps i");
+  const progress = () => { const fd = new FormData(form); const n = [!!st.format_id, !!st.service_type || !!fd.get("quantity") || !!fd.get("lot_number"), !!fd.get("requester_name") && !!fd.get("requester_email")]; steps.forEach((s, i) => s.classList.toggle("on", n[i] || i === 0)); };
+  card.querySelector("#parts").addEventListener("click", (e) => { const b = e.target.closest(".k-part"); if (!b) return; st.format_id = b.dataset.id; card.querySelectorAll(".k-part").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); progress(); });
+  card.querySelectorAll("[data-pick]").forEach((g) => g.addEventListener("click", (e) => { const b = e.target.closest(".k-chip"); if (!b) return; const k = g.dataset.pick, on = st[k] !== b.dataset.v; st[k] = on ? b.dataset.v : ""; g.querySelectorAll(".k-chip").forEach((x) => x.setAttribute("aria-pressed", String(on && x === b))); progress(); }));
+  form.addEventListener("input", progress);
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    msg.className = "k-msg"; btn.disabled = true; btn.textContent = "Enviando…";
-    const fd = new FormData(form);
-    const opt = form.querySelector('[name="format_id"]').selectedOptions[0];
-    const newId = crypto.randomUUID();   // se genera aquí (y no con RETURNING) porque el Kiosk no tiene permiso de leer
+    msg.className = "k-msg";
+    const fd = new FormData(form), part = src.parts.find((p) => p.format_id === st.format_id);
+    const problem = !part ? "Elige el número de parte." : !fd.get("requester_name") ? "Escribe tu nombre." : !/^\S+@\S+\.\S+$/.test(fd.get("requester_email") || "") ? "Escribe un correo válido." : "";
+    if (problem) { msg.textContent = problem; msg.className = "k-msg error show"; return; }
+    btn.disabled = true; btn.textContent = "Enviando…";
     const payload = {
-      id: newId, company_id: companyId, requester_name: fd.get("requester_name"), requester_email: fd.get("requester_email"),
-      shift: fd.get("shift") || null, quantity: fd.get("quantity") ? Number(fd.get("quantity")) : null,
+      requester_name: fd.get("requester_name"), requester_email: fd.get("requester_email"),
+      shift: st.shift || null, quantity: fd.get("quantity") ? Number(fd.get("quantity")) : null,
       lot_number: fd.get("lot_number") || null, purchase_order: fd.get("purchase_order") || null,
-      format_id: fd.get("format_id"), part_number: opt.textContent.trim(), part_name: opt.dataset.name || "",
-      operation_no: fd.get("operation_no") || null, service_type: fd.get("service_type") || null, comments: fd.get("comments") || null,
-      status: "pendiente",
+      format_id: part.format_id, part_number: part.part_number, part_name: part.part_name || "",
+      operation_no: fd.get("operation_no") || null, service_type: st.service_type || null, comments: fd.get("comments") || null,
     };
-    const { error } = await sb.from("inspection_requests").insert(payload);
-    if (error) { msg.textContent = "No se pudo enviar la solicitud. Verifica los datos e intenta de nuevo."; msg.className = "k-msg error show"; btn.disabled = false; btn.textContent = "Enviar solicitud"; return; }
-    // Aviso por correo a los Supervisores — si falla, la solicitud ya quedó guardada de todas formas
-    try { await sb.functions.invoke("notify-new-inspection-request", { body: { request_id: newId, site_url: location.origin } }); } catch {}
+    let folio;
+    try { folio = await src.submit(payload); }
+    catch { msg.textContent = "No se pudo enviar la solicitud. Verifica los datos e intenta de nuevo."; msg.className = "k-msg error show"; btn.disabled = false; btn.textContent = "Enviar solicitud"; return; }
+    // Datos de la etiqueta y de la ficha pública del QR
+    const labelData = { ...payload, code: folio || "", created_at: new Date().toISOString(), company: src.company || "" };
+    const preview = renderLabel(labels, labelData).canvas;
+    const fichaUrl = new URL(PREVIEW_PAGE, location.href).href.split("#")[0] + "#" + pieceLink(labels.publicUrl, labelData, labels.pieceFields).split("#")[1];
     card.innerHTML = `
       <div class="k-success">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>
+        <div class="k-ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></div>
         <h2>Solicitud enviada</h2>
-        <p>Gracias, ${esc(payload.requester_name)}. Calidad la atenderá en breve.</p>
-        <button class="k-again" id="again">Enviar otra solicitud</button>
+        <p>Gracias, ${esc(payload.requester_name.split(" ")[0])}. Calidad la atenderá en breve.</p>
+        ${folio ? `<div class="k-folio">${esc(folio)} · ${esc(payload.part_number)}</div>` : ""}
+        <div class="k-label"><div id="lblPrev"></div><div class="k-print" id="printSt">${labels.printer.autoPrint ? "Imprimiendo etiqueta…" : ""}</div>
+          <div class="k-row"><button class="k-again" id="reprint" type="button">🖨 ${labels.printer.autoPrint ? "Reimprimir" : "Imprimir"} etiqueta</button><a class="k-again" style="text-decoration:none;display:inline-flex;align-items:center" href="${esc(fichaUrl)}" target="_blank" rel="noopener">Ver ficha del QR</a></div></div>
+        <div><button class="k-again" id="again">Enviar otra solicitud</button></div>
       </div>`;
+    document.getElementById("lblPrev").appendChild(preview);
+    const printSt = document.getElementById("printSt");
+    const doPrint = async () => {
+      printSt.className = "k-print"; printSt.textContent = "Imprimiendo etiqueta…";
+      try { await printLabel(labels, labelData); printSt.className = "k-print ok"; printSt.textContent = labels.printer.mode === "system" ? "✓ Etiqueta enviada a impresión" : "✓ Etiqueta impresa"; }
+      catch (err) { printSt.className = "k-print bad"; printSt.textContent = "No se pudo imprimir: " + err.message + " La solicitud sí quedó registrada."; }
+    };
+    document.getElementById("reprint").addEventListener("click", doPrint);
+    if (labels.printer.autoPrint) doPrint();
     document.getElementById("again").addEventListener("click", boot);
+    setTimeout(() => { if (document.getElementById("again")) boot(); }, 60000);   // en una tableta compartida, vuelve sola al formulario
   });
 }
-function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 boot();
 </script>
 </body>

@@ -33,7 +33,7 @@ const MAPS = {
   RISK_STATUS: { identificado: ["Identificado", "Identified"], mitigando: ["Mitigando", "Mitigating"], aceptado: ["Aceptado", "Accepted"], cerrado: ["Cerrado", "Closed"] },
   OPP_STATUS: { identificada: ["Identificada", "Identified"], evaluada: ["Evaluada", "Evaluated"], en_ejecucion: ["En ejecución", "In progress"], implementada: ["Implementada", "Implemented"], descartada: ["Descartada", "Discarded"] },
   EFFORT: { bajo: ["Bajo", "Low"], medio: ["Medio", "Medium"], alto: ["Alto", "High"] },
-  ROLES: { admin: ["Administrador", "Administrator"], manager: ["Manager", "Manager"], auditor: ["Auditor", "Auditor"], viewer: ["Consulta", "Viewer"] },
+  ROLES: { admin: ["Administrador", "Administrator"], manager: ["Manager", "Manager"], supervisor: ["Supervisor", "Supervisor"], auditor: ["Auditor", "Auditor"], viewer: ["Consulta", "Viewer"] },
   CATALOG_KINDS: { categoria_hallazgo: ["Categoría de hallazgo", "Finding category"], causa_raiz: ["Causa raíz", "Root cause"], tipo_riesgo: ["Tipo de riesgo", "Risk type"], origen_issues: ["Origen de Issues", "Issue origin"] },
 };
 const WS_LABEL_EN = { dashboard: "Dashboard", auditorias: "Audits", internas: "Internal Audits", issues: "Findings", riesgos: "Risks", oportunidades: "Opportunities", config: "Settings", calidad: "Quality Control" };

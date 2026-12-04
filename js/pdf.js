@@ -155,8 +155,8 @@ export async function buildPlanPDF(planId) {
   const form = (id) => db.get("forms", id);
   doc.autoTable({
     startY: M + 22, margin: { left: M, right: M, bottom: 44 }, theme: "grid",
-    head: [["Fecha", "Folio", "Auditor", "Tipo / Nivel", "Proceso", "Formato", "Límite de entrega", "Estado"]],
-    body: audits.map((a) => [shortDate(a.scheduled_date), a.code, db.get("profiles", a.assigned_to)?.full_name || "Sin asignar", `${plan.audit_type}${a.level ? " · Nivel " + a.level : ""}`, a.process_id ? (db.get("processes", a.process_id)?.code || "—") : "—", form(a.form_id)?.code || "—", fmtDateTime(a.due_at), AUDIT_STATUS[effStatus(a)]?.[0] || a.status]),
+    head: [["Fecha", "Folio", "Auditor", "Tipo / Nivel", "Proceso", "Formato", "Parte · Línea", "Turno", "Límite de entrega", "Estado"]],
+    body: audits.map((a) => { const f = form(a.form_id); return [shortDate(a.scheduled_date), a.code, db.get("profiles", a.assigned_to)?.full_name || "Sin asignar", `${plan.audit_type}${a.level ? " · Nivel " + a.level : ""}`, a.process_id ? (db.get("processes", a.process_id)?.code || "—") : "—", f?.code || "—", [f?.part_number, f?.line].filter(Boolean).join(" · ") || "—", a.shift ? `T${a.shift}` : "—", fmtDateTime(a.due_at), AUDIT_STATUS[effStatus(a)]?.[0] || a.status]; }),
     styles: { font: "helvetica", fontSize: 8.5, cellPadding: 5, lineColor: C.line, lineWidth: 0.4, textColor: C.ink },
     headStyles: { fillColor: C.navy, textColor: C.white, fontStyle: "bold", fontSize: 8 },
     alternateRowStyles: { fillColor: C.panel },

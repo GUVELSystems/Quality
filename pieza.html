@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1b2d">
+<meta name="robots" content="noindex">
+<title>Ficha de pieza · GUVEL Quality System</title>
+<link rel="icon" href="assets/icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Manrope:wght@400;500;600;700;800&display=swap">
+<style>
+  /* Ficha pública de una pieza: la abre el QR de la etiqueta. No requiere usuario: los datos vienen en el enlace. */
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #EAF2F8; color: #0F1B2D; font: 15px/1.5 Manrope, system-ui, "Segoe UI", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  .sheet { width: min(760px, 100%); margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 14px 40px; }
+  .doc { background: #fff; border-radius: 24px; box-shadow: 0 1px 2px rgba(15,27,45,.05), 0 16px 40px rgba(15,27,45,.1); overflow: hidden; animation: in .4s cubic-bezier(.2,.8,.2,1); }
+  @keyframes in { from { opacity: 0; transform: translateY(10px); } }
+  .hd { background: radial-gradient(600px 200px at 90% -30%, rgba(12,192,223,.35), transparent), linear-gradient(135deg, #0F1B2D, #16243A); color: #EAF2F8; padding: 22px 24px; display: flex; gap: 14px; align-items: center; }
+  .hd img { width: 46px; height: 46px; border-radius: 12px; }
+  .mark { width: 110px; height: 40px; overflow: visible; }
+  .m1 { font-family: Cinzel, Georgia, serif; font-weight: 700; font-size: 28px; fill: #fff; } .m2 { font-weight: 600; font-size: 8.6px; fill: #5ED8EE; }
+  .hd .tag { margin-left: auto; text-align: right; font-size: 11.5px; letter-spacing: .12em; text-transform: uppercase; color: #5ED8EE; font-weight: 700; }
+  .hd .tag b { display: block; color: #fff; letter-spacing: .02em; text-transform: none; font-size: 13px; }
+  .hero { padding: 22px 24px 8px; display: grid; grid-template-columns: 1fr auto; gap: 18px; align-items: center; }
+  .eyebrow { font-size: 11.5px; letter-spacing: .12em; text-transform: uppercase; color: #067A8E; font-weight: 700; }
+  h1 { margin: 2px 0 4px; font-size: 34px; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+  .desc { color: #52647A; font-size: 16px; margin: 0; }
+  .folio { display: inline-block; margin-top: 10px; padding: 6px 14px; border-radius: 99px; background: #DDF4F9; color: #067A8E; font-weight: 800; letter-spacing: .03em; }
+  .qr { width: 120px; height: 120px; border-radius: 14px; background: #fff; padding: 6px; box-shadow: inset 0 0 0 1px #DDE6EE; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 16px 24px 8px; }
+  .item { background: #F4F8FB; border-radius: 16px; padding: 12px 14px; }
+  .item span { display: block; font-size: 12px; color: #7A8A9C; font-weight: 600; } .item b { font-size: 16px; font-variant-numeric: tabular-nums; }
+  .note { margin: 8px 24px 18px; padding: 12px 14px; border-radius: 14px; background: #FBF0D6; color: #8A5A00; font-size: 13px; }
+  .ft { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 14px 24px 22px; border-top: 1px solid #DDE6EE; color: #7A8A9C; font-size: 12.5px; }
+  .btn { border: 0; border-radius: 14px; padding: 12px 18px; background: #0F1B2D; color: #fff; font: 700 14px Manrope, sans-serif; cursor: pointer; }
+  .bad { text-align: center; padding: 60px 24px; } .bad h1 { font-size: 24px; } .bad p { color: #52647A; }
+  @media (max-width: 560px) { .hero { grid-template-columns: 1fr; } .qr { display: none; } .grid { grid-template-columns: 1fr 1fr; padding: 12px 16px; } h1 { font-size: 28px; } .hd, .hero, .ft { padding-left: 18px; padding-right: 18px; } .hd .tag { display: none; } }
+  @media print { body { background: #fff; } .sheet { width: 100%; padding: 0; } .doc { box-shadow: none; border-radius: 0; } .btn { display: none; } .hd { -webkit-print-color-adjust: exact; print-color-adjust: exact; } * { animation: none !important; } @page { size: auto; margin: 12mm; } }
+</style>
+</head>
+<body>
+<div class="sheet"><div class="doc" id="doc"></div></div>
+<script type="module">
+import { readPieceHash, PIECE_FIELDS } from "./js/label/link.js";
+import { makeQr } from "./js/label/qrcode.js";
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const LABEL = Object.fromEntries(PIECE_FIELDS);
+const when = (v) => { const d = new Date(v); return isNaN(d) ? v : d.toLocaleString("es-MX", { dateStyle: "long", timeStyle: "short" }); };
+const head = `<div class="hd"><img src="assets/icons/icon-192.png" alt=""><svg class="mark" viewBox="0 0 120 44" role="img" aria-label="GUVEL Quality System"><text x="0" y="26" textLength="120" lengthAdjust="spacing" class="m1">GUVEL</text><text x="1" y="41" textLength="118" lengthAdjust="spacing" class="m2">QUALITY SYSTEM</text></svg><div class="tag">Ficha de pieza<b id="co"></b></div></div>`;
+
+function qrSvg(text) {
+  const q = makeQr(text, "M"), n = q.size + 4; let p = "";
+  for (let y = 0; y < q.size; y++) for (let x = 0; x < q.size; x++) if (q.get(x, y)) p += `M${x + 2},${y + 2}h1v1h-1z`;
+  return `<svg class="qr" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" aria-label="Código QR"><rect width="${n}" height="${n}" fill="#fff"/><path d="${p}" fill="#0F1B2D"/></svg>`;
+}
+function render() {
+  const d = readPieceHash(location.hash), doc = document.getElementById("doc");
+  if (!d) { doc.innerHTML = `${head}<div class="bad"><h1>No se pudo leer la etiqueta</h1><p>El enlace está incompleto o dañado. Vuelve a escanear el código QR de la etiqueta.</p></div>`; return; }
+  const skip = new Set(["part_number", "part_name", "code", "company"]);
+  const items = PIECE_FIELDS.filter(([k]) => !skip.has(k) && d[k]).map(([k]) => [LABEL[k], k === "created_at" ? when(d[k]) : k === "shift" ? `Turno ${d[k]}` : k === "quantity" ? `${d[k]} piezas` : d[k]]);
+  doc.innerHTML = `${head}
+    <div class="hero"><div><div class="eyebrow">Número de parte</div><h1>${esc(d.part_number || "—")}</h1><p class="desc">${esc(d.part_name || "")}</p>${d.code ? `<span class="folio">${esc(d.code)}</span>` : ""}</div>${qrSvg(location.href)}</div>
+    <div class="grid">${items.map(([l, v]) => `<div class="item"><span>${esc(l)}</span><b>${esc(v)}</b></div>`).join("") || `<div class="item"><span>Datos</span><b>Sin datos adicionales</b></div>`}</div>
+    <div class="note">Información registrada al momento de la solicitud de inspección. Para el resultado de la inspección o su estado actual, consulta al área de Calidad.</div>
+    <div class="ft"><span>GUVEL Quality System · ficha generada desde la etiqueta</span><button class="btn" id="pdf" type="button">Guardar como PDF</button></div>`;
+  document.getElementById("co").textContent = d.company || "";
+  document.title = `${d.part_number || "Pieza"} · ${d.code || "Ficha"} · GUVEL Quality System`;
+  document.getElementById("pdf").onclick = () => print();
+}
+addEventListener("hashchange", render);
+render();
+</script>
+</body>
+</html>

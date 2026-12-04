@@ -17,6 +17,7 @@ export function buildSeed() {
     mk("u-maria", "María López", "maria.lopez@guvel.com", "manager", "Calidad"),
     mk("u-juan", "Juan Pérez", "juan.perez@guvel.com", "auditor", "Producción"),
     mk("u-pedro", "Pedro Ramírez", "pedro.ramirez@guvel.com", "auditor", "Calidad"),
+    mk("u-luis", "Luis Herrera", "luis.herrera@guvel.com", "supervisor", "Producción"),
     mk("u-ana", "Ana Torres", "ana.torres@guvel.com", "viewer", "Logística"),
     { id: "u-soporte", full_name: "Equipo de Soporte GUVEL", email: "soporte@guvel.com", role: "viewer", area: null, active: true, company_id: null, platform_role: "support", created_at: daysAgoISO(90) },
   ];
@@ -97,6 +98,15 @@ export function buildSeed() {
     ["Producción", "¿Los parámetros del proceso coinciden con la hoja de proceso?", true], ["Producción", "¿Se realizó la verificación de arranque (set-up)?", true],
     ["Calidad", "¿El plan de control está disponible y vigente?", false], ["Calidad", "¿Las reacciones ante desviaciones están documentadas?", false],
   ]);
+  // Datos del producto en el FORMATO: cada auditoría que lo usa los hereda (parte, producto, línea, cliente)
+  const productOf = (f, part_number, product_name, line, client) => Object.assign(f, { part_number, product_name, line, client_id: client?.id || null });
+  productOf(fLPA, "AN-4471", "Carcasa de aluminio inyectada", "Línea 2 · Inyección", clients[0]);
+  productOf(fPRO, "CD-2208", "Soporte de transmisión", "Celda 4 · Maquinado", clients[1]);
+  productOf(forms.find((f) => f.code === "FOR-PRC-001"), "IA-9012", "Tapa con sello de empaque", "Línea 1 · Ensamble final", clients[2]);
+
+  /* Formatos de inspección (Quality Control): los números de parte que se pueden pedir desde el Kiosko */
+  const inspection_formats = [["AN-4471", "Carcasa de aluminio inyectada", "C"], ["CD-2208", "Soporte de transmisión", "B"], ["IA-9012", "Tapa con sello de empaque", "A"], ["GM-3310", "Engrane templado", "D"]]
+    .map(([part_number, part_name, revision]) => ({ id: uuid(), code: code("DIR"), part_number, part_name, revision, description: null, active: true, created_at: daysAgoISO(60) }));
 
   /* Hallazgos (con todos los campos del flujo) */
   const findings = [];
@@ -176,6 +186,7 @@ export function buildSeed() {
   // "completada" con el paso del tiempo real.
   audits.push({ id: uuid(), code: code("AUD"), plan_id: audit_plans[0].id, scheduled_date: T, assigned_to: "u-pedro", level: 3, process_id: process("Soldadura").id, form_id: fLPA.id, due_at: iso(T + "T17:00:00"), status: "en_proceso", score: null, notes: null, completed_at: null, created_by: "u-maria", created_at: daysAgoISO(2), updated_at: daysAgoISO(1), notified_at: daysAgoISO(2), notified_to: "u-pedro" });
   audits.push({ id: uuid(), code: code("AUD"), plan_id: audit_plans[1].id, scheduled_date: T, assigned_to: "u-juan", level: null, form_id: fPRO.id, due_at: iso(T + "T17:00:00"), status: "programada", score: null, notes: null, completed_at: null, created_by: "u-maria", created_at: daysAgoISO(2), updated_at: daysAgoISO(1), notified_at: daysAgoISO(2), notified_to: "u-juan" });
+  audits.forEach((a, i) => { if (a.shift === undefined) a.shift = String((i % 3) + 1); });   // turno de cada visita
 
   /* Hallazgos de ejemplo en cada etapa del flujo */
   const [cNorte, cDelta, cAurora, cMetal] = clients;
@@ -364,7 +375,7 @@ export function buildSeed() {
   ];
 
   const companies = [{ id: "co-guvel", name: "GUVEL", slug: "guvel", status: "active", created_at: daysAgoISO(400) }];
-  const tables = { profiles, clients, classifications: cls, forms, form_items, audit_plans, audits, audit_answers, findings, actions: [], customer_notifications: notifs, risks, opportunities, attachments: [], lpa_levels, finding_classes, areas, processes, area_level_owners, app_settings, notifications, finding_events, standards, capa_templates, rca_templates, finding_documents, companies, support_grants: [], support_access_log: [] };
+  const tables = { profiles, clients, classifications: cls, forms, form_items, audit_plans, audits, audit_answers, findings, actions: [], customer_notifications: notifs, risks, opportunities, attachments: [], lpa_levels, finding_classes, areas, processes, area_level_owners, app_settings, notifications, finding_events, standards, capa_templates, rca_templates, finding_documents, companies, support_grants: [], support_access_log: [], inspection_formats, inspection_format_items: [], inspection_requests: [], inspection_records: [] };
   // Todo lo de la demo pertenece a GUVEL (en producción cada fila queda marcada por las reglas de seguridad)
   for (const [name, rows] of Object.entries(tables)) if (name !== "companies") for (const r of rows) if (!r.platform_role) r.company_id ??= "co-guvel";
   return { currentUser: "u-carlos", counters, tables };

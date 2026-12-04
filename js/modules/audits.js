@@ -2,7 +2,7 @@ import * as db from "../db.js";
 import { esc, today, addDays, fmtDate, fmtDateTime, toLocalInput, fromLocalInput, periodEnd, eachDay, isWeekend, mondayOf, parseDate, DOW_SHORT, rangeText, initials } from "../utils.js";
 import { icon } from "../icons.js";
 import { setHead, rerender, navigate, replaceHash, H, wsId } from "../router.js";
-import { typesOf, plansOf, auditsOf, findingsOf, findingAuditType, planWs, WS_LABEL, TYPE_ICON } from "../scope.js";
+import { typesOf, plansOf, auditsOf, findingsOf, findingAuditType, planWs, WS_LABEL, TYPE_ICON, auditInfo, SHIFTS } from "../scope.js";
 import { on, onChange, onInput, badge, pill, empty, openForm, openDialog, confirmDialog, toast } from "../ui.js";
 import { AUDIT_STATUS } from "../constants.js";
 import { classOptions, dueFor, deadlineFields, resolveOwner, levelOptions, levelLabel, classBadge, overdueKind, areaOptions } from "../workflow.js";
@@ -39,7 +39,7 @@ export function auditStatus(a) {
 }
 const itemsOf = (formId) => db.rows("form_items").filter((i) => i.form_id === formId).sort((a, b) => a.position - b.position);
 const firstName = (id) => (db.get("profiles", id)?.full_name || "Sin asignar").split(" ")[0];
-const staff = () => db.activeProfiles().filter((p) => ["admin", "manager", "auditor"].includes(p.role));
+const staff = () => db.activeProfiles().filter((p) => ["admin", "manager", "supervisor", "auditor"].includes(p.role));
 /** Tipo activo del módulo: el de la ruta (#/auditorias/planes/LPA), el último elegido o el primero */
 function pickType(ws, tab, params) {
   const types = typesOf(ws);
@@ -160,7 +160,8 @@ function scheduleForm(audit, plan, date) {
       ...(internal ? [{ name: "process_area_id", label: "Proceso declarado a auditar", type: "select", required: true, span2: true, options: areaOptions(), hint: "El proceso real que se auditará en esta visita; el responsable se muestra a la derecha." }] : []),
       ...(type === "LPA" || internal ? [{ name: "level", label: internal ? "Nivel (opcional)" : "Nivel (LPA)", type: "select", options: internal ? [["", "— Sin nivel —"], ...levelOptions()] : levelOptions(), parse: (v) => (v ? Number(v) : null) }] : []),
       ...(!internal ? [{ name: "process_id", label: "Proceso a auditar", type: "select", options: [["", "— Sin proceso —"], ...db.rows("processes").filter((p) => p.active).sort((a, b) => (a.code || "").localeCompare(b.code || "")).map((p) => [p.id, `${p.code} · ${p.name}`])], parse: (v) => v || null }] : []),
-      { name: "form_id", label: "Formato / checklist", type: "select", options: db.rows("forms").filter((f) => f.active && (!type || f.audit_type === type)).map((f) => [f.id, `${f.code} · ${f.name}`]) },
+      { name: "form_id", label: "Formato / checklist", type: "select", options: db.rows("forms").filter((f) => f.active && (!type || f.audit_type === type)).map((f) => [f.id, `${f.code} · ${f.name}${f.part_number ? " · " + f.part_number : ""}`]), hint: internal ? undefined : "El número de parte, producto, línea y cliente vienen del formato." },
+      ...(!internal ? [{ name: "shift", label: "Turno", type: "select", options: [["", "— Sin turno —"], ...SHIFTS.map((s) => [s, `Turno ${s}`])], parse: (v) => v || null }] : []),
       { name: "due_at", label: "Límite de entrega", type: "datetime" },
       ...(audit ? [{ name: "status", label: "Estado", type: "select", required: true, options: ["programada", "en_proceso", "completada", "cancelada"].map((s) => [s, AUDIT_STATUS[s][0]]) }] : []),
       { name: "notes", label: "Notas", type: "textarea", span2: true },
@@ -199,7 +200,8 @@ function bulkAssign(plan) {
       <div class="wiz-step"><div class="wiz-label"><i>2</i>Auditores <span class="muted" style="font-weight:400">(se turnan en orden)</span></div>
         <div class="pick-list" id="b-people">${people.map((p) => `<label><input type="checkbox" value="${p.id}">${esc(p.full_name)}<small>${esc(p.area || "")}</small></label>`).join("") || '<div class="muted" style="padding:12px">No hay usuarios con rol de auditor.</div>'}</div></div>
       <div class="wiz-step"><div class="wiz-label"><i>3</i>Formato y límite</div><div class="form-grid">
-        <label class="field span-2"><span>Formato / checklist</span><select class="select" id="b-form">${forms.map((f) => `<option value="${f.id}">${esc(f.code)} · ${esc(f.name)}</option>`).join("")}</select></label>
+        <label class="field span-2"><span>Formato / checklist</span><select class="select" id="b-form">${forms.map((f) => `<option value="${f.id}">${esc(f.code)} · ${esc(f.name)}${f.part_number ? " · " + esc(f.part_number) : ""}</option>`).join("")}</select></label>
+        ${plan.audit_type !== "Interna" ? `<label class="field"><span>Turno</span><select class="select" id="b-shift"><option value="">— Sin turno —</option>${SHIFTS.map((s) => `<option value="${s}">Turno ${s}</option>`).join("")}</select></label>` : ""}
         ${plan.audit_type === "LPA" ? `<label class="field"><span>Nivel (LPA)</span><select class="select" id="b-level">${levelOptions().map(([n, l]) => `<option value="${n}">${esc(l)}</option>`).join("")}</select></label>` : ""}
         ${plan.audit_type !== "Interna" ? `<label class="field"><span>Proceso a auditar</span><select class="select" id="b-process"><option value="">— Sin proceso —</option>${db.rows("processes").filter((p) => p.active).sort((a, b) => (a.code || "").localeCompare(b.code || "")).map((p) => `<option value="${p.id}">${esc(p.code)} · ${esc(p.name)}</option>`).join("")}</select></label>` : ""}
         <label class="field"><span>Hora límite de entrega</span><input class="input" type="time" id="b-time" value="17:00"></label>
@@ -223,7 +225,7 @@ function bulkAssign(plan) {
     e.target.disabled = true;
     try {
       for (const [i, d] of list.entries()) {
-        await db.insert("audits", { plan_id: plan.id, scheduled_date: d, assigned_to: who.length ? who[i % who.length] : null, form_id: $("#b-form").value || null, level: $("#b-level") ? Number($("#b-level").value) : null, process_id: $("#b-process")?.value || null, due_at: new Date(`${d}T${$("#b-time").value || "17:00"}:00`).toISOString(), status: "programada" });
+        await db.insert("audits", { plan_id: plan.id, scheduled_date: d, assigned_to: who.length ? who[i % who.length] : null, form_id: $("#b-form").value || null, level: $("#b-level") ? Number($("#b-level").value) : null, process_id: $("#b-process")?.value || null, shift: $("#b-shift")?.value || null, due_at: new Date(`${d}T${$("#b-time").value || "17:00"}:00`).toISOString(), status: "programada" });
       }
       dlg.close(); toast(`${list.length} auditoría(s) creadas`, "ok"); await rerender();
     } catch (ex) { $("#b-err").textContent = ex.message; $("#b-err").classList.remove("hidden"); e.target.disabled = false; }
@@ -314,14 +316,14 @@ function renderLista(root, params) {
   setHead({ title: internal ? tr("internalAudits") : `${tr("auditsOf")} ${type}`, subtitle: tr("allAuditsSubtitle") });
   const ids = new Set(plansOf(ws).filter((p) => p.audit_type === type).map((p) => p.id)), q = F.q.toLowerCase();
   const all = auditsOf(ws).filter((a) => ids.has(a.plan_id));
-  const list = all.filter((a) => (!F.status || auditStatus(a) === F.status) && (!F.mine || a.assigned_to === db.state.profile.id) && (!F.process || a.process_id === F.process) && (!q || a.code.toLowerCase().includes(q)))
+  const list = all.filter((a) => (!F.status || auditStatus(a) === F.status) && (!F.mine || a.assigned_to === db.state.profile.id) && (!F.process || a.process_id === F.process) && (!q || [a.code, auditInfo(a).part_number, auditInfo(a).product_name, auditInfo(a).line].some((v) => String(v || "").toLowerCase().includes(q))))
     .sort((a, b) => b.scheduled_date.localeCompare(a.scheduled_date));
   root.innerHTML = `<div class="stack">${typeTabs(ws, "lista", type)}<div class="panel"><div class="toolbar"><input class="input grow" id="au-q" type="search" placeholder="${tr("searchByFolio")}" value="${esc(F.q)}" data-input="au-q">
       <select class="select" data-change="au-filter" data-key="status"><option value="">${tr("allStatuses")}</option>${Object.entries(AUDIT_STATUS).map(([k, [l]]) => `<option value="${k}" ${F.status === k ? "selected" : ""}>${l}</option>`).join("")}</select>
       ${!internal ? `<select class="select" data-change="au-filter" data-key="process"><option value="">${tr("allProcesses")}</option>${db.rows("processes").filter((p) => p.active).sort((a, b) => (a.code || "").localeCompare(b.code || "")).map((p) => `<option value="${p.id}" ${F.process === p.id ? "selected" : ""}>${esc(p.code)} · ${esc(p.name)}</option>`).join("")}</select>` : ""}
       <select class="select" data-change="au-filter" data-key="mine"><option value="">${tr("allAuditors")}</option><option value="1" ${F.mine ? "selected" : ""}>${tr("onlyMyAudits")}</option></select><span class="count">${list.length} ${tr("auditsCount")}</span></div>
-      ${list.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>${tr("folio")}</th><th>${tr("plan")}</th><th>${tr("scheduledDate")}</th><th>${tr("assignedTo")}</th><th>${tr("formatCol")}</th><th>${tr("statusCol")}</th><th class="num">${tr("resultCol")}</th></tr></thead><tbody>
-      ${list.map((a) => { const p = db.get("audit_plans", a.plan_id), f = db.get("forms", a.form_id), proc = a.process_id ? db.get("processes", a.process_id) : null; return `<tr data-action="au-open" data-id="${a.id}"><td class="code">${esc(a.code)}</td><td>${esc(p?.name || p?.code || "—")}${a.level ? `<span class="sub">${esc(levelLabel(a.level))}${proc ? " · " + esc(proc.code) : ""}</span>` : `<span class="sub">${esc(p?.code || "")}</span>`}</td><td>${fmtDate(a.scheduled_date)}</td><td>${esc(db.profileName(a.assigned_to))}</td><td class="mono">${esc(f?.code || "—")}</td><td>${badge(AUDIT_STATUS, auditStatus(a))}</td><td class="num mono">${a.score != null ? Number(a.score).toFixed(0) + "%" : "—"}</td></tr>`; }).join("")}
+      ${list.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>${tr("folio")}</th><th>${tr("plan")}</th><th>${tr("scheduledDate")}</th><th>${tr("assignedTo")}</th><th>${tr("formatCol")}</th>${internal ? "" : "<th>Parte · Línea</th>"}<th>${tr("statusCol")}</th><th class="num">${tr("resultCol")}</th></tr></thead><tbody>
+      ${list.map((a) => { const p = db.get("audit_plans", a.plan_id), f = db.get("forms", a.form_id), proc = a.process_id ? db.get("processes", a.process_id) : null; return `<tr data-action="au-open" data-id="${a.id}"><td class="code">${esc(a.code)}</td><td>${esc(p?.name || p?.code || "—")}${a.level ? `<span class="sub">${esc(levelLabel(a.level))}${proc ? " · " + esc(proc.code) : ""}</span>` : `<span class="sub">${esc(p?.code || "")}</span>`}</td><td>${fmtDate(a.scheduled_date)}</td><td>${esc(db.profileName(a.assigned_to))}</td><td class="mono">${esc(f?.code || "—")}</td>${internal ? "" : (() => { const i = auditInfo(a); return `<td>${i.part_number ? `<span class="mono">${esc(i.part_number)}</span>` : '<span class="muted">—</span>'}<span class="sub">${esc([i.line, i.shift ? "Turno " + i.shift : ""].filter(Boolean).join(" · "))}</span></td>`; })()}<td>${badge(AUDIT_STATUS, auditStatus(a))}</td><td class="num mono">${a.score != null ? Number(a.score).toFixed(0) + "%" : "—"}</td></tr>`; }).join("")}
       </tbody></table></div>` : empty(`${tr("noAudits")} ${internal ? tr("internalWord") : tr("ofWord") + " " + type}`, tr("noAuditsFilters"), "audit")}</div></div>`;
 }
 
@@ -477,6 +479,9 @@ function auditView(root, id) {
       <div class="panel"><div class="panel-head"><h2>Datos</h2></div><div class="panel-body"><dl class="detail-grid">
         <div><dt>Fecha</dt><dd>${fmtDate(audit.scheduled_date)}</dd></div><div><dt>Nivel</dt><dd>${esc(levelLabel(audit.level))}</dd></div>
         <div><dt>Asignado a</dt><dd>${esc(db.profileName(audit.assigned_to))}</dd></div><div><dt>Límite</dt><dd>${fmtDateTime(audit.due_at)}</dd></div>
+        ${(() => { const i = auditInfo(audit), cell = (l, v, mono) => `<div><dt>${l}</dt><dd${mono ? ' class="mono"' : ""}>${v ? esc(v) : '<span class="muted">—</span>'}</dd></div>`;
+          return cell("Proceso", i.proc ? `${i.proc.code} · ${i.proc.name}` : i.area?.name || "") + cell("Turno", i.shift ? `Turno ${i.shift}` : "")
+            + (plan?.audit_type === "Interna" ? "" : cell("Número de parte", i.part_number, true) + cell("Producto", i.product_name) + cell("Línea / celda", i.line) + cell("Cliente", i.client?.name || "")); })()}
         ${audit.notes ? `<div class="span-2"><dt>Notas</dt><dd>${esc(audit.notes)}</dd></div>` : ""}</dl></div></div>
       <div class="panel"><div class="panel-body">${attachmentsSection("audit", audit.id, { title: "Evidencias generales", canEdit: audit.status !== "cancelada" })}</div></div>
       <div class="panel"><div class="panel-head"><h2>Hallazgos generados</h2><small>${linked.length}</small></div><div class="panel-body">

@@ -6,7 +6,7 @@
      completa: los datos siempre vienen de Supabase en vivo).
    - Recibe y muestra las notificaciones push (Parte B).
    ===================================================================== */
-const CACHE = "gq-shell-v1";
+const CACHE = "gq-shell-v2";   // v2: nueva capa de diseño, Yume AI, Kiosko con etiquetas
 const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/assets/icons/icon-192.png", "/assets/icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {

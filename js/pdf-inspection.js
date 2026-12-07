@@ -16,8 +16,84 @@ async function lib() {
   if (!window.jspdf) { await loadScript("js/vendor/jspdf.umd.min.js"); await loadScript("js/vendor/jspdf.plugin.autotable.min.js"); }
   return window.jspdf;
 }
+async function pdfLib() {
+  if (!window.PDFLib) await loadScript("js/vendor/pdf-lib.min.js");
+  return window.PDFLib;
+}
 
-export async function exportInspectionResult(record, { formatCode, request, items, pieces, measAt, computeLimits, sentByName, download = true }) {
+/** Descarga un Blob con su nombre (PDF unido con pdf-lib, Excel, etc.) */
+export function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+function toBase64(bytes) {
+  let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+/** Imagen (png/jpg/webp/gif) → data URL que jsPDF acepta, con sus medidas */
+async function imageForPdf(bytes, mime) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("No se pudo leer la imagen del dibujo.")); i.src = url; });
+    const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0);
+    const jpeg = /jpe?g/.test(mime);
+    return { data: c.toDataURL(jpeg ? "image/jpeg" : "image/png", 0.92), fmt: jpeg ? "JPEG" : "PNG", w: c.width, h: c.height };
+  } finally { URL.revokeObjectURL(url); }
+}
+
+/* Hoja del dibujo: siempre horizontal (carta 792 × 612), con la misma franja del encabezado */
+const LW = 792, LH = 612, BAR = 44;
+const drawingTitle = (record) => [`Dibujo baloneado · ${record.part_number || ""}`, record.code || ""];
+
+/** Dibujo en imagen: una hoja horizontal más dentro del mismo jsPDF */
+async function addImageDrawingPage(doc, record, drawing) {
+  const img = await imageForPdf(drawing.bytes, drawing.mime);
+  doc.addPage("letter", "landscape");
+  doc.setFillColor(...C.navy); doc.rect(0, 0, LW, BAR, "F");
+  const [title, code] = drawingTitle(record);
+  doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(...C.white); doc.text(title, M, 28);
+  doc.setFontSize(10); doc.setTextColor(...C.cyan); doc.text(code, LW - M, 28, { align: "right" });
+  const aw = LW - 2 * M, ah = LH - BAR - 2 * M + 12, s = Math.min(aw / img.w, ah / img.h);
+  const w = img.w * s, h = img.h * s;
+  doc.addImage(img.data, img.fmt, M + (aw - w) / 2, BAR + M - 6 + (ah - h) / 2, w, h, undefined, "FAST");
+}
+
+/** Dibujo en PDF: cada página del dibujo se agrega como hoja horizontal, en vector (sin perder nitidez) */
+async function appendPdfDrawing(mainBytes, record, drawing) {
+  const { PDFDocument, StandardFonts, rgb, degrees } = await pdfLib();
+  const out = await PDFDocument.load(mainBytes);
+  const src = await PDFDocument.load(drawing.bytes, { ignoreEncryption: true });
+  const pages = src.getPages(), emb = await out.embedPdf(src, pages.map((_, i) => i));
+  const bold = await out.embedFont(StandardFonts.HelveticaBold);
+  const col = (c) => rgb(c[0] / 255, c[1] / 255, c[2] / 255);
+  const [title, code] = drawingTitle(record);
+  const clean = (t) => t.normalize("NFC").replace(/[^\x20-\x7E -ÿ]/g, "?");   // Helvetica estándar: solo Latin-1
+  emb.forEach((e, i) => {
+    const pg = out.addPage([LW, LH]);
+    pg.drawRectangle({ x: 0, y: LH - BAR, width: LW, height: BAR, color: col(C.navy) });
+    const t = clean(title + (emb.length > 1 ? ` (${i + 1}/${emb.length})` : ""));
+    pg.drawText(t, { x: M, y: LH - 28, size: 12, font: bold, color: col(C.white) });
+    const ct = clean(code); pg.drawText(ct, { x: LW - M - bold.widthOfTextAtSize(ct, 10), y: LH - 28, size: 10, font: bold, color: col(C.cyan) });
+    const rot = ((pages[i].getRotation().angle % 360) + 360) % 360, side = rot === 90 || rot === 270;
+    const aw = LW - 2 * M, ah = LH - BAR - 2 * M + 12;
+    const dw = side ? e.height : e.width, dh = side ? e.width : e.height, s = Math.min(aw / dw, ah / dh);
+    const W = e.width * s, H = e.height * s, x0 = M + (aw - dw * s) / 2, y0 = M - 6 + (ah - dh * s) / 2;
+    // /Rotate de la página original: se aplica al dibujarla para que se vea como en el visor
+    if (rot === 90) pg.drawPage(e, { x: x0, y: y0 + W, width: W, height: H, rotate: degrees(-90) });
+    else if (rot === 180) pg.drawPage(e, { x: x0 + W, y: y0 + H, width: W, height: H, rotate: degrees(180) });
+    else if (rot === 270) pg.drawPage(e, { x: x0 + H, y: y0, width: W, height: H, rotate: degrees(90) });
+    else pg.drawPage(e, { x: x0, y: y0, width: W, height: H });
+  });
+  return out.save();
+}
+
+/**
+ * drawing (opcional): { bytes: ArrayBuffer, mime, name } — el dibujo baloneado del formato. Va en una hoja
+ * horizontal aparte, después de los resultados. Si no se puede leer, el PDF sale sin él y se avisa con onWarn.
+ */
+export async function exportInspectionResult(record, { formatCode, request, items, pieces, measAt, computeLimits, sentByName, download = true, drawing = null, onWarn = null }) {
   const { jsPDF } = await lib();
   const doc = new jsPDF({ unit: "pt", format: "letter" });
   const ink = (c) => doc.setTextColor(...c); const fill = (c) => doc.setFillColor(...c);
@@ -72,7 +148,27 @@ export async function exportInspectionResult(record, { formatCode, request, item
   y += 24;
   doc.setFont("helvetica", "normal"); doc.setFontSize(8); ink(C.t2);
   doc.text(`Confirmado ${fmtDateTime(record.sent_at || new Date().toISOString())}`, M, y);
+  const fix = Array.isArray(record.edit_log) && record.edit_log.length ? record.edit_log[record.edit_log.length - 1] : null;
+  if (fix || record.edited_at) {
+    y += 12; ink(C.stop);
+    const txt = `Corregido ${fmtDateTime(fix?.at || record.edited_at)}${fix?.by_name ? ` por ${fix.by_name}` : ""}${fix?.reason ? ` · Motivo: ${fix.reason}` : ""}`;
+    doc.text(txt, M, y, { maxWidth: PW - 2 * M });
+  }
 
-  if (download) { doc.save(`${record.code}_${record.part_number}.pdf`); return null; }
-  return doc.output("datauristring").split(",")[1];   // base64 puro, sin el prefijo "data:application/pdf;..."
+  // Dibujo baloneado: hoja horizontal aparte, al final del mismo PDF
+  const fileName = `${record.code}_${record.part_number}.pdf`;
+  let bytes = null;
+  if (drawing?.bytes) {
+    try {
+      if (/^image\//.test(drawing.mime || "")) await addImageDrawingPage(doc, record, drawing);
+      else if (/pdf/.test(drawing.mime || "") || /\.pdf$/i.test(drawing.name || "")) bytes = await appendPdfDrawing(doc.output("arraybuffer"), record, drawing);
+      else onWarn?.("El dibujo del formato no es PDF ni imagen; el PDF sale sin él.");
+    } catch (e) { console.warn("Dibujo no agregado:", e); bytes = null; onWarn?.("No se pudo agregar el dibujo al PDF; salió solo con los resultados."); }
+  }
+  if (!bytes) {
+    if (download) { doc.save(fileName); return null; }
+    return doc.output("datauristring").split(",")[1];   // base64 puro, sin el prefijo "data:application/pdf;..."
+  }
+  if (download) { downloadBlob(new Blob([bytes], { type: "application/pdf" }), fileName); return null; }
+  return toBase64(bytes);
 }

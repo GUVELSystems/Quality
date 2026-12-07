@@ -12,6 +12,7 @@ import { setHead, navigate, rerender } from "../router.js";
 import { on, onChange, onInput, badge, userCell, empty, openForm, confirmDialog, toast } from "../ui.js";
 import { attachmentsSection, hooks } from "./attachments.js";
 import { exportInspectionResult } from "../pdf-inspection.js";
+import { exportInspectionExcel } from "../xlsx-inspection.js";
 import { userOpts } from "./shared.js";
 
 hooks.inspection_format = () => rerender();   // al adjuntar el dibujo/imagen del formato, refresca la pantalla
@@ -209,13 +210,35 @@ function filePreview(entity, id, ref, emptyLabel) {
   if (a.mime_type === "application/pdf") return `<div class="insp-pdf-viewer"><iframe data-att="${a.id}" title="${esc(a.file_name)}"></iframe></div><a class="btn sm" data-att="${a.id}" target="_blank" rel="noopener" style="margin-top:8px">${icon("form")} Abrir en otra pestaña</a>`;
   return `<a class="btn sm" data-att="${a.id}" target="_blank" rel="noopener" download="${esc(a.file_name)}">${icon("form")} ${esc(a.file_name)}</a>`;
 }
+/* ---- Captura de mediciones: lo escrito sin guardar vive en drafts, por registro, y manda sobre lo guardado ---- */
+const mKey = (recId, itemId, p) => `meas:${recId}:${itemId}:${p}`;
+/** Valor y resultado de un texto capturado (número o ok/nok) contra los límites de la característica */
+function evalRaw(it, raw) {
+  if (it.item_type === "atributo") return { value: raw, result: raw === "ok" ? "cumple" : "no_cumple" };
+  const v = Number(raw), lim = computeLimits(it.tolerance_type, it.nominal, it.tol_plus, it.tol_minus, it.usl, it.lsl);
+  return { value: v, result: (lim.lsl == null || v >= lim.lsl) && (lim.usl == null || v <= lim.usl) ? "cumple" : "no_cumple" };
+}
+/** Lo que se ve en la celda: el borrador si existe; si no, lo guardado */
+function cellState(r, it, p) {
+  const raw = db.state.drafts[mKey(r.id, it.id, p)];
+  if (raw === undefined) return measAt(r, it.id, p);
+  if (raw === "") return { value: null };
+  return { ...evalRaw(it, raw), value: raw };
+}
+const clearMeasDrafts = (recId) => { for (const k of Object.keys(db.state.drafts)) if (k.startsWith(`meas:${recId}:`)) delete db.state.drafts[k]; };
+/** Registro enviado que un administrador está corrigiendo (solo uno a la vez) */
+let correcting = null;
+
 function renderRegistroDetail(root, id) {
   const r = db.get("inspection_records", id);
   if (!r) { root.innerHTML = empty("No encontrado", "", "list"); return; }
+  if (correcting && correcting !== r.id) { clearMeasDrafts(correcting); correcting = null; }
   const fmt = db.get("inspection_formats", r.format_id), items = itemsOf(r.format_id), req = r.request_id ? db.get("inspection_requests", r.request_id) : null;
   const pieces = pieceCount(r), sent = r.status === "enviado", sum = resultsSummary(r, items);
+  const editing = sent && correcting === r.id && db.can.admin, locked = sent && !editing;
+  const log = Array.isArray(r.edit_log) ? r.edit_log : [];
   setHead({ eyebrow: `Registros · ${esc(r.code)}`, title: r.part_number, subtitle: r.part_name,
-    actions: `<a class="btn" href="#/inspecciones/registros">${icon("chevL")} Salir</a>${sent ? `<span class="badge" data-tone="ok">Enviado ${fmtDateTime(r.sent_at)}</span>` : ""}` });
+    actions: `<a class="btn" href="#/inspecciones/registros">${icon("chevL")} Salir</a>${sent ? `<span class="badge" data-tone="ok">Enviado ${fmtDateTime(r.sent_at)}</span>` : ""}${log.length || r.edited_at ? `<span class="badge" data-tone="warn">Corregido ${fmtDateTime(log[log.length - 1]?.at || r.edited_at)}</span>` : ""}${sent && db.can.admin && !editing ? `<button type="button" class="btn" data-action="insp-rec-edit" data-id="${r.id}">${icon("edit")} Editar registro</button>` : ""}` });
   const dl = (k, v) => `<div class="insp-dl-item"><dt>${esc(k)}</dt><dd>${v}</dd></div>`;
   root.innerHTML = `<div class="insp-rec-grid">
     <div class="insp-rec-col-main">
@@ -233,19 +256,17 @@ function renderRegistroDetail(root, id) {
       </div>
       <div class="panel insp-rec-meas" style="padding:14px 16px">
         <h3 class="insp-h3">Mediciones${pieces > 1 ? ` <small class="muted">(${pieces} piezas solicitadas)</small>` : ""}</h3>
+        ${editing ? `<div class="note" style="margin-bottom:12px"><b>Modo corrección (administrador).</b> Corrige las mediciones que se capturaron mal y da clic en <b>Guardar corrección</b>. Se pedirá el motivo y quedará registrado quién y cuándo lo corrigió.</div>` : ""}
         <div class="table-wrap"><table class="table"><thead><tr><th>No.</th><th>Descripción</th><th>LSL</th><th>Nominal</th><th>USL</th>${Array.from({ length: pieces }, (_, p) => `<th>Pieza ${p + 1}</th>`).join("")}</tr></thead><tbody>
         ${items.map((it) => {
           const isAttr = it.item_type === "atributo";
           const lim = isAttr ? {} : computeLimits(it.tolerance_type, it.nominal, it.tol_plus, it.tol_minus, it.usl, it.lsl);
           return `<tr><td>${esc(it.balloon_no)}</td><td>${esc(it.description)}</td><td class="mono">${isAttr ? "—" : lim.lsl ?? "—"}</td><td class="mono">${isAttr ? "—" : it.nominal ?? "—"}</td><td class="mono">${isAttr ? "—" : lim.usl ?? "—"}</td>
             ${Array.from({ length: pieces }, (_, p) => {
-              const m = measAt(r, it.id, p);
-              if (isAttr) {
-                const tone = m.value == null ? "" : m.value === "ok" ? "insp-cell-ok" : "insp-cell-bad";
-                return `<td class="${tone}"><select class="select sm" data-change="insr-attr" data-key="meas:${it.id}:${p}" ${sent ? "disabled" : ""} style="width:76px"><option value="">—</option><option value="ok" ${m.value === "ok" ? "selected" : ""}>OK</option><option value="nok" ${m.value === "nok" ? "selected" : ""}>NOK</option></select></td>`;
-              }
+              const m = cellState(r, it, p), key = mKey(r.id, it.id, p);
               const tone = m.value == null ? "" : m.result === "cumple" ? "insp-cell-ok" : "insp-cell-bad";
-              return `<td class="${tone}"><input class="input sm" type="number" step="any" data-input="insr" data-key="meas:${it.id}:${p}" value="${esc(m.value ?? "")}" ${sent ? "disabled" : ""} style="width:76px"></td>`;
+              if (isAttr) return `<td class="${tone}"><select class="select sm" data-change="insr-attr" data-key="${key}" ${locked ? "disabled" : ""} style="width:76px"><option value="">—</option><option value="ok" ${m.value === "ok" ? "selected" : ""}>OK</option><option value="nok" ${m.value === "nok" ? "selected" : ""}>NOK</option></select></td>`;
+              return `<td class="${tone}"><input class="input sm" type="number" step="any" data-input="insr" data-key="${key}" value="${esc(m.value ?? "")}" ${locked ? "disabled" : ""} style="width:76px"></td>`;
             }).join("")}
           </tr>`; }).join("")}
         </tbody></table></div>
@@ -253,6 +274,11 @@ function renderRegistroDetail(root, id) {
           <button type="button" class="btn" data-action="insp-rec-save" data-id="${r.id}">${icon("check2")} Guardar mediciones</button>
           <button type="button" class="btn primary" data-action="insp-rec-confirm" data-id="${r.id}">${icon("send")} Confirmar y enviar</button>
         </div>` : ""}
+        ${editing ? `<div class="toolbar" style="margin-top:12px">
+          <button type="button" class="btn" data-action="insp-rec-edit-cancel" data-id="${r.id}">Cancelar</button>
+          <button type="button" class="btn primary" data-action="insp-rec-correct" data-id="${r.id}">${icon("check2")} Guardar corrección</button>
+        </div>` : ""}
+        ${log.length ? `<div style="margin-top:14px"><h4 class="insp-h4">Historial de correcciones</h4><ul class="muted" style="margin:6px 0 0;padding-left:18px;font-size:12.5px">${log.slice().reverse().map((e) => `<li><b>${fmtDateTime(e.at)}</b> · ${esc(e.by_name || "Administrador")} · ${esc(e.reason || "")}${e.changes?.length ? ` <span>(${e.changes.map((c) => `${esc(c.item)}${c.piece > 1 || pieces > 1 ? ` P${c.piece}` : ""}: ${esc(c.from ?? "—")} → ${esc(c.to ?? "—")}`).join(", ")})</span>` : ""}</li>`).join("")}</ul></div>` : ""}
       </div>
     </div>
     <div class="insp-rec-col-side">
@@ -262,7 +288,7 @@ function renderRegistroDetail(root, id) {
       </div>
       <div class="panel insp-rec-drawing" style="padding:14px 16px"><h4 class="insp-h4">Dibujo baloneado</h4>${filePreview("inspection_format", r.format_id, "drawing", "Sin dibujo en el formato.")}</div>
       <div class="panel" style="padding:14px 16px"><h4 class="insp-h4">Resultados</h4>
-        ${sum.total ? `<div class="insp-donut">${donutSVG(sum.ok, sum.nok)}<div class="insp-donut-legend"><div><span class="dot" data-tone="info"></span>OK <b>${sum.ok}</b></div><div><span class="dot" data-tone="danger"></span>NOK <b>${sum.nok}</b></div></div></div><button type="button" class="btn sm" style="margin-top:10px;width:100%" data-action="insp-rec-pdf" data-id="${r.id}">${icon("download")} Descargar PDF</button>` : '<p class="muted" style="margin:0;font-size:13px">Captura mediciones para ver el resultado.</p>'}
+        ${sum.total ? `<div class="insp-donut">${donutSVG(sum.ok, sum.nok)}<div class="insp-donut-legend"><div><span class="dot" data-tone="info"></span>OK <b>${sum.ok}</b></div><div><span class="dot" data-tone="danger"></span>NOK <b>${sum.nok}</b></div></div></div><div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="btn sm" style="flex:1" data-action="insp-rec-pdf" data-id="${r.id}">${icon("download")} PDF</button><button type="button" class="btn sm" style="flex:1" data-action="insp-rec-xlsx" data-id="${r.id}">${icon("download")} Excel</button></div>` : '<p class="muted" style="margin:0;font-size:13px">Captura mediciones para ver el resultado.</p>'}
       </div>
     </div>
   </div>`;
@@ -507,51 +533,106 @@ on("insp-req-attend", async (el) => {
 });
 on("insp-rec-open", (el) => navigate(`inspecciones/registro/${el.dataset.id}`));
 /** Mientras se escribe, colorea la celda de una vez (antes de Guardar/Confirmar) — sin esperar nada */
+/** Colorea la celda al momento (sin volver a dibujar la pantalla, para no perder lo demás que se capturó) */
 function paintLiveCell(el) {
   const td = el.closest("td"); if (!td) return;
   td.classList.remove("insp-cell-ok", "insp-cell-bad");
-  const [, itemId] = el.dataset.key.split(":"), v = el.value;
+  const [, , itemId] = el.dataset.key.split(":"), v = el.value;
   if (v === "") return;
   const it = db.get("inspection_format_items", itemId); if (!it) return;
-  const lim = computeLimits(it.tolerance_type, it.nominal, it.tol_plus, it.tol_minus, it.usl, it.lsl);
-  const n = Number(v), ok = (lim.lsl == null || n >= lim.lsl) && (lim.usl == null || n <= lim.usl);
-  td.classList.add(ok ? "insp-cell-ok" : "insp-cell-bad");
+  td.classList.add(evalRaw(it, v).result === "cumple" ? "insp-cell-ok" : "insp-cell-bad");
 }
 onInput("insr", (el) => { db.state.drafts[el.dataset.key] = el.value; paintLiveCell(el); });
-onChange("insr-attr", (el) => { db.state.drafts[el.dataset.key] = el.value; rerender(); });
-/** Junta lo capturado en pantalla (meas:item:pieza) en measurements[item][pieza] = {value, result} */
+onChange("insr-attr", (el) => { db.state.drafts[el.dataset.key] = el.value; paintLiveCell(el); });
+/** Junta lo capturado en pantalla (meas:registro:item:pieza) en measurements[item][pieza] = {value, result}.
+ *  El resultado general se calcula con TODAS las mediciones (guardadas + nuevas), no solo con las nuevas. */
 function collectMeasurements(r) {
   const items = itemsOf(r.format_id), measurements = JSON.parse(JSON.stringify(r.measurements || {}));
-  let allOk = true, any = false;
   for (const it of items) {
-    const isAttr = it.item_type === "atributo";
     for (let p = 0; p < pieceCount(r); p++) {
-      const raw = db.state.drafts[`meas:${it.id}:${p}`]; if (raw === undefined) continue;
+      const raw = db.state.drafts[mKey(r.id, it.id, p)]; if (raw === undefined) continue;
       measurements[it.id] ??= [];
-      if (raw === "") { measurements[it.id][p] = undefined; continue; }
-      any = true;
-      if (isAttr) {
-        const ok = raw === "ok"; if (!ok) allOk = false;
-        measurements[it.id][p] = { value: raw, result: ok ? "cumple" : "no_cumple" };
-        continue;
-      }
-      const v = Number(raw), lim = computeLimits(it.tolerance_type, it.nominal, it.tol_plus, it.tol_minus, it.usl, it.lsl);
-      const ok = (lim.lsl == null || v >= lim.lsl) && (lim.usl == null || v <= lim.usl);
-      if (!ok) allOk = false;
-      measurements[it.id][p] = { value: v, result: ok ? "cumple" : "no_cumple" };
+      measurements[it.id][p] = raw === "" ? null : evalRaw(it, raw);
     }
   }
+  const draft = { ...r, measurements };
+  let allOk = true, any = false;
+  for (const it of items) for (let p = 0; p < pieceCount(r); p++) { const m = measAt(draft, it.id, p); if (m.value == null) continue; any = true; if (m.result !== "cumple") allOk = false; }
   return { measurements, allOk, any };
 }
 on("insp-rec-save", async (el) => {
   const r = db.get("inspection_records", el.dataset.id), { measurements, allOk, any } = collectMeasurements(r);
-  await db.update("inspection_records", r.id, { measurements, overall_result: any ? (allOk ? "cumple" : "no_cumple") : r.overall_result });
+  await db.update("inspection_records", r.id, { measurements, overall_result: any ? (allOk ? "cumple" : "no_cumple") : null });
+  clearMeasDrafts(r.id);
   toast("Mediciones guardadas", "ok"); await rerender();
 });
+/** Último dibujo baloneado del formato, en bytes, para la hoja horizontal del PDF */
+async function drawingOf(formatId) {
+  const list = db.rows("attachments").filter((a) => a.entity === "inspection_format" && a.entity_id === formatId && a.ref === "drawing");
+  const a = list[list.length - 1]; if (!a) return null;
+  const res = await fetch(await db.attachmentUrl(a));
+  if (!res.ok) throw new Error(`No se pudo descargar el dibujo (${res.status}).`);
+  return { bytes: await res.arrayBuffer(), mime: a.mime_type || res.headers.get("content-type") || "", name: a.file_name };
+}
+/** Todo lo que el PDF y el Excel necesitan de un registro */
+function exportOpts(r) {
+  const fmt = db.get("inspection_formats", r.format_id), req = r.request_id ? db.get("inspection_requests", r.request_id) : null;
+  return { formatCode: fmt?.code, request: req, items: itemsOf(r.format_id), pieces: pieceCount(r), measAt, computeLimits, sentByName: db.profileName(r.sent_by) };
+}
+async function resultPdf(r, download) {
+  let drawing = null;
+  try { drawing = await drawingOf(r.format_id); } catch (e) { toast(`${e.message} El PDF sale sin el dibujo.`, "warn"); }
+  return exportInspectionResult(r, { ...exportOpts(r), drawing, download, onWarn: (m) => toast(m, "warn") });
+}
 on("insp-rec-pdf", async (el) => {
-  const r = db.get("inspection_records", el.dataset.id), fmt = db.get("inspection_formats", r.format_id), req = r.request_id ? db.get("inspection_requests", r.request_id) : null;
-  try { await exportInspectionResult(r, { formatCode: fmt?.code, request: req, items: itemsOf(r.format_id), pieces: pieceCount(r), measAt, computeLimits, sentByName: db.profileName(r.sent_by) }); }
-  catch (e) { toast(e.message || "No se pudo generar el PDF.", "danger"); }
+  const r = db.get("inspection_records", el.dataset.id);
+  try { await resultPdf(r, true); } catch (e) { toast(e.message || "No se pudo generar el PDF.", "danger"); }
+});
+on("insp-rec-xlsx", async (el) => {
+  const r = db.get("inspection_records", el.dataset.id);
+  try { await exportInspectionExcel(r, exportOpts(r)); } catch (e) { toast(e.message || "No se pudo generar el Excel.", "danger"); }
+});
+
+/* ---- Corrección de un registro ya enviado: solo administrador, con motivo e historial ---- */
+on("insp-rec-edit", (el) => { if (!db.can.admin) return; correcting = el.dataset.id; clearMeasDrafts(correcting); rerender(); });
+on("insp-rec-edit-cancel", (el) => { clearMeasDrafts(el.dataset.id); correcting = null; rerender(); });
+on("insp-rec-correct", (el) => {
+  if (!db.can.admin) return toast("Solo un administrador puede corregir un registro enviado.", "danger");
+  const r = db.get("inspection_records", el.dataset.id), items = itemsOf(r.format_id);
+  const { measurements, allOk, any } = collectMeasurements(r);
+  const show = (m) => (m?.value == null ? null : m.value === "ok" ? "OK" : m.value === "nok" ? "NOK" : String(m.value));
+  const changes = [];
+  for (const it of items) for (let p = 0; p < pieceCount(r); p++) {
+    const before = show(measAt(r, it.id, p)), after = show(measAt({ ...r, measurements }, it.id, p));
+    if (before !== after) changes.push({ item: it.balloon_no ? `#${it.balloon_no}` : it.description, piece: p + 1, from: before, to: after });
+  }
+  if (!changes.length) return toast("No hay cambios en las mediciones.", "warn");
+  const newResult = any ? (allOk ? "cumple" : "no_cumple") : null;
+  const resultTxt = (v) => (v === "cumple" ? "CUMPLE" : v === "no_cumple" ? "NO CUMPLE" : "sin resultado");
+  const to = db.get("inspection_requests", r.request_id)?.requester_email;
+  openForm({
+    eyebrow: r.code, title: "Guardar corrección", submitLabel: "Guardar corrección",
+    intro: `<div class="note" style="margin-bottom:14px">Se corregirán <b>${changes.length}</b> medición(es).${newResult !== r.overall_result ? ` El resultado general cambia de <b>${resultTxt(r.overall_result)}</b> a <b>${resultTxt(newResult)}</b>.` : ""} La corrección queda en el historial del registro.</div>`,
+    fields: [
+      { name: "reason", label: "Motivo de la corrección", type: "textarea", required: true, span2: true, placeholder: "Ej. Se capturó 25.54 en lugar de 25.45 en la característica 3" },
+      { name: "resend", label: "¿Reenviar el resultado corregido por correo?", type: "select", required: true, default: "si", span2: true, options: [["si", `Sí, reenviar a ${to || "el solicitante"}${(r.cc_emails || []).length ? " y destinatarios" : ""}`], ["no", "No, solo guardar"]] },
+    ],
+    onSubmit: async (v) => {
+      const entry = { at: new Date().toISOString(), by: db.state.profile.id, by_name: db.state.profile.full_name || "", reason: (v.reason || "").trim(), changes, result_before: r.overall_result || null, result_after: newResult };
+      const log = [...(Array.isArray(r.edit_log) ? r.edit_log : []), entry];
+      await db.update("inspection_records", r.id, { measurements, overall_result: newResult, edited_at: entry.at, edited_by: entry.by, edit_log: log });
+      clearMeasDrafts(r.id); correcting = null;
+      if (v.resend === "si") {
+        const fixed = db.get("inspection_records", r.id);
+        let pdfBase64 = null;
+        try { pdfBase64 = await resultPdf(fixed, false); } catch { /* sin PDF, igual se manda el aviso */ }
+        try { await db.sendInspectionResult(r.id, fixed.cc_emails || [], pdfBase64); }
+        catch (e) { toast("Corrección guardada, pero el correo no se pudo enviar: " + e.message, "danger"); await rerender(); return; }
+        toast("Corrección guardada y reenviada", "ok");
+      } else toast("Corrección guardada", "ok");
+      await rerender();
+    },
+  });
 });
 on("insp-rec-confirm", (el) => {
   const r = db.get("inspection_records", el.dataset.id);
@@ -563,12 +644,11 @@ on("insp-rec-confirm", (el) => {
       const cc = (v.cc || "").split(",").map((s) => s.trim()).filter(Boolean);
       const { measurements, allOk, any } = collectMeasurements(r);
       await db.update("inspection_records", r.id, { measurements, overall_result: any ? (allOk ? "cumple" : "no_cumple") : r.overall_result, status: "enviado", sent_at: new Date().toISOString(), sent_by: db.state.profile.id, cc_emails: cc });
+      clearMeasDrafts(r.id);
       const sent = db.get("inspection_records", r.id);
       let pdfBase64 = null;
-      try {
-        const fmt = db.get("inspection_formats", sent.format_id), req = sent.request_id ? db.get("inspection_requests", sent.request_id) : null;
-        pdfBase64 = await exportInspectionResult(sent, { formatCode: fmt?.code, request: req, items: itemsOf(sent.format_id), pieces: pieceCount(sent), measAt, computeLimits, sentByName: db.profileName(sent.sent_by), download: false });
-      } catch { /* si el PDF falla, igual se manda el correo sin adjunto */ }
+      try { pdfBase64 = await resultPdf(sent, false); }   // resultados + hoja horizontal con el dibujo
+      catch { /* si el PDF falla, igual se manda el correo sin adjunto */ }
       try { await db.sendInspectionResult(r.id, cc, pdfBase64); } catch (e) { toast("El registro se cerró, pero el correo no se pudo enviar: " + e.message, "danger"); await rerender(); return; }
       toast("Registro confirmado y enviado", "ok"); await rerender();
     },

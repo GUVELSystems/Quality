@@ -115,8 +115,8 @@ async function supabaseSource(slug) {
       try { await sb.functions.invoke("notify-new-inspection-request", { body: { request_id: id, site_url: location.origin } }); } catch {}
       // El folio lo asigna la base de datos y el Kiosko no puede leer la tabla: se pide solo el folio de ESTA
       // solicitud con una función pública (kiosk_request_code). Si aún no existe, la etiqueta usa la referencia corta.
-      try { const { data } = await sb.rpc("kiosk_request_code", { p_id: id }); if (data) return data; } catch {}
-      return `REF-${id.slice(0, 8).toUpperCase()}`;
+      try { const { data } = await sb.rpc("kiosk_request_code", { p_id: id }); if (data) return { code: data, id }; } catch {}
+      return { code: `REF-${id.slice(0, 8).toUpperCase()}`, id };
     },
     company: slug,
   };
@@ -137,9 +137,10 @@ function demoSource() {
       const yr = new Date().getFullYear(), key = `${company}:SOL:${yr}`;
       db.counters[key] = (db.counters[key] ?? db.counters.SOL ?? 0) + 1;
       const code = `SOL-${yr}-${String(db.counters[key]).padStart(4, "0")}`;
-      db.tables.inspection_requests.push({ ...payload, id: crypto.randomUUID(), code, company_id: company, status: "pendiente", created_at: new Date().toISOString() });
+      const id = crypto.randomUUID();
+      db.tables.inspection_requests.push({ ...payload, id, code, company_id: company, status: "pendiente", created_at: new Date().toISOString() });
       localStorage.setItem(DEMO_KEY, JSON.stringify(db));
-      return code;
+      return { code, id };
     },
   };
 }
@@ -198,11 +199,12 @@ async function boot() {
       format_id: part.format_id, part_number: part.part_number, part_name: part.part_name || "",
       operation_no: fd.get("operation_no") || null, service_type: st.service_type || null, comments: fd.get("comments") || null,
     };
-    let folio;
-    try { folio = await src.submit(payload); }
+    let folio, rid;
+    try { ({ code: folio, id: rid } = await src.submit(payload)); }
     catch { msg.textContent = "No se pudo enviar la solicitud. Verifica los datos e intenta de nuevo."; msg.className = "k-msg error show"; btn.disabled = false; btn.textContent = "Enviar solicitud"; return; }
     // Datos de la etiqueta y de la ficha pública del QR
-    const labelData = { ...payload, code: folio || "", created_at: new Date().toISOString(), company: src.company || "" };
+    // rid: id de la solicitud; viaja oculto en el QR para que la ficha consulte estado y resultados
+    const labelData = { ...payload, code: folio || "", rid, created_at: new Date().toISOString(), company: src.company || "" };
     const preview = renderLabel(labels, labelData).canvas;
     const fichaUrl = new URL(PREVIEW_PAGE, location.href).href.split("#")[0] + "#" + pieceLink(labels.publicUrl, labelData, labels.pieceFields).split("#")[1];
     card.innerHTML = `

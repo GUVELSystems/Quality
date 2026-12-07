@@ -33,10 +33,23 @@
   .item { background: #F4F8FB; border-radius: 16px; padding: 12px 14px; }
   .item span { display: block; font-size: 12px; color: #7A8A9C; font-weight: 600; } .item b { font-size: 16px; font-variant-numeric: tabular-nums; }
   .note { margin: 8px 24px 18px; padding: 12px 14px; border-radius: 14px; background: #FBF0D6; color: #8A5A00; font-size: 13px; }
+  /* Estado de la solicitud (consultado en vivo con el id que viaja en el QR) */
+  .status { margin: 14px 24px 4px; padding: 14px 16px; border-radius: 18px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; background: #F4F8FB; }
+  .status .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; background: #9AA9B9; }
+  .status .st-t { font-weight: 800; font-size: 16px; } .status .st-s { color: #52647A; font-size: 13px; }
+  .status .st-txt { flex: 1 1 220px; }
+  .status.wait { background: #FBF0D6; } .status.wait .dot { background: #E0A100; animation: pulse 1.6s ease-in-out infinite; } .status.wait .st-t { color: #8A5A00; }
+  .status.done { background: #DDF4EA; } .status.done .dot { background: #1B9E77; } .status.done .st-t { color: #11704F; }
+  .status.loading .dot { animation: pulse 1.2s ease-in-out infinite; }
+  .res { display: inline-block; margin-left: 6px; padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 800; letter-spacing: .03em; }
+  .res.ok { background: #1B9E77; color: #fff; } .res.bad { background: #E83B3B; color: #fff; }
+  .btn.green { background: #11704F; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) { .status .dot { animation: none !important; } }
   .ft { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 14px 24px 22px; border-top: 1px solid #DDE6EE; color: #7A8A9C; font-size: 12.5px; }
   .btn { border: 0; border-radius: 14px; padding: 12px 18px; background: #0F1B2D; color: #fff; font: 700 14px Manrope, sans-serif; cursor: pointer; }
   .bad { text-align: center; padding: 60px 24px; } .bad h1 { font-size: 24px; } .bad p { color: #52647A; }
-  @media (max-width: 560px) { .hero { grid-template-columns: 1fr; } .qr { display: none; } .grid { grid-template-columns: 1fr 1fr; padding: 12px 16px; } h1 { font-size: 28px; } .hd, .hero, .ft { padding-left: 18px; padding-right: 18px; } .hd .tag { display: none; } }
+  @media (max-width: 560px) { .status { margin: 12px 16px 4px; } .status .btn { width: 100%; } .hero { grid-template-columns: 1fr; } .qr { display: none; } .grid { grid-template-columns: 1fr 1fr; padding: 12px 16px; } h1 { font-size: 28px; } .hd, .hero, .ft { padding-left: 18px; padding-right: 18px; } .hd .tag { display: none; } }
   @media print { body { background: #fff; } .sheet { width: 100%; padding: 0; } .doc { box-shadow: none; border-radius: 0; } .btn { display: none; } .hd { -webkit-print-color-adjust: exact; print-color-adjust: exact; } * { animation: none !important; } @page { size: auto; margin: 12mm; } }
 </style>
 </head>
@@ -45,6 +58,9 @@
 <script type="module">
 import { readPieceHash, PIECE_FIELDS } from "./js/label/link.js";
 import { makeQr } from "./js/label/qrcode.js";
+import { CONFIG, isDemo } from "./js/config.js";
+import { computeLimits, pieceCount, measAt } from "./js/limits.js";
+import { exportInspectionResult } from "./js/pdf-inspection.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const LABEL = Object.fromEntries(PIECE_FIELDS);
@@ -63,12 +79,57 @@ function render() {
   const items = PIECE_FIELDS.filter(([k]) => !skip.has(k) && d[k]).map(([k]) => [LABEL[k], k === "created_at" ? when(d[k]) : k === "shift" ? `Turno ${d[k]}` : k === "quantity" ? `${d[k]} piezas` : d[k]]);
   doc.innerHTML = `${head}
     <div class="hero"><div><div class="eyebrow">Número de parte</div><h1>${esc(d.part_number || "—")}</h1><p class="desc">${esc(d.part_name || "")}</p>${d.code ? `<span class="folio">${esc(d.code)}</span>` : ""}</div>${qrSvg(location.href)}</div>
+    ${d.rid ? `<div class="status loading" id="st"><i class="dot"></i><div class="st-txt"><div class="st-t">Consultando estado…</div><div class="st-s">Un momento</div></div></div>` : ""}
     <div class="grid">${items.map(([l, v]) => `<div class="item"><span>${esc(l)}</span><b>${esc(v)}</b></div>`).join("") || `<div class="item"><span>Datos</span><b>Sin datos adicionales</b></div>`}</div>
-    <div class="note">Información registrada al momento de la solicitud de inspección. Para el resultado de la inspección o su estado actual, consulta al área de Calidad.</div>
+    <div class="note" id="note">Información registrada al momento de la solicitud de inspección. Para el resultado de la inspección o su estado actual, consulta al área de Calidad.</div>
     <div class="ft"><span>GUVEL Quality System · ficha generada desde la etiqueta</span><button class="btn" id="pdf" type="button">Guardar como PDF</button></div>`;
   document.getElementById("co").textContent = d.company || "";
   document.title = `${d.part_number || "Pieza"} · ${d.code || "Ficha"} · GUVEL Quality System`;
   document.getElementById("pdf").onclick = () => print();
+  if (d.rid) showStatus(d);
+}
+
+/* ------------- Estado en vivo: Registrado / Resultados disponibles (solo etiquetas con id) ------------- */
+async function fetchStatus(rid) {
+  if (isDemo) {   // modo demo: mismos datos locales que el portal y el Kiosko (mismo navegador)
+    const db = JSON.parse(localStorage.getItem("guvel_quality_demo_v2") || "null")?.tables;
+    const req = db?.inspection_requests?.find((r) => r.id === rid);
+    if (!req) return null;
+    const rec = (db.inspection_records || []).find((x) => x.request_id === rid || x.id === req.record_id);
+    const base = { code: req.code, created_at: req.created_at, stage: !rec ? "registrado" : rec.status === "enviado" ? "resultados" : "en_inspeccion" };
+    if (base.stage !== "resultados") return base;
+    const items = (db.inspection_format_items || []).filter((i) => i.format_id === rec.format_id).sort((a, b) => a.position - b.position);
+    return { ...base, record: rec, request: req, items, format_code: db.inspection_formats?.find((f) => f.id === rec.format_id)?.code, sent_by_name: db.profiles?.find((p) => p.id === rec.sent_by)?.full_name };
+  }
+  await new Promise((res, rej) => { if (window.supabase) return res(); const s = document.createElement("script"); s.src = "js/vendor/supabase.umd.js"; s.onload = res; s.onerror = rej; document.head.append(s); });
+  const sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+  const { data, error } = await sb.rpc("piece_status", { p_id: rid });
+  if (error) throw error;
+  return data;
+}
+async function showStatus(d) {
+  const box = document.getElementById("st"), note = document.getElementById("note");
+  const set = (cls, title, sub, extra = "") => { box.className = `status ${cls}`; box.innerHTML = `<i class="dot"></i><div class="st-txt"><div class="st-t">${title}</div><div class="st-s">${sub}</div></div>${extra}`; };
+  let s;
+  try { s = await fetchStatus(d.rid); }
+  catch { box.remove(); return; }   // sin conexión o función aún no instalada: queda la ficha como antes
+  if (!s) { box.remove(); return; }
+  if (s.stage !== "resultados") {
+    set("wait", "Registrado · En espera de resultados", s.stage === "en_inspeccion" ? "Calidad ya está inspeccionando esta pieza." : "La solicitud está en la fila de Calidad.");
+    note.textContent = "Vuelve a escanear el código QR más tarde: aquí aparecerán los resultados en cuanto Calidad los libere.";
+    return;
+  }
+  const r = s.record, res = r.overall_result === "cumple" ? `<span class="res ok">CUMPLE</span>` : r.overall_result === "no_cumple" ? `<span class="res bad">NO CUMPLE</span>` : "";
+  const when = r.sent_at ? new Date(r.sent_at).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" }) : "";
+  set("done", `Registro · Resultados disponibles ${res}`, `${esc(r.code || "")}${when ? " · liberado " + esc(when) : ""}${s.sent_by_name ? " · " + esc(s.sent_by_name) : ""}`,
+    `<button class="btn green" id="dl" type="button">⬇ Descargar resultados (PDF)</button>`);
+  note.style.display = "none";
+  document.getElementById("dl").onclick = async (e) => {
+    const b = e.currentTarget; b.disabled = true; b.textContent = "Generando PDF…";
+    try { await exportInspectionResult(r, { formatCode: s.format_code, request: s.request, items: s.items || [], pieces: pieceCount(r), measAt, computeLimits, sentByName: s.sent_by_name }); }
+    catch { alert("No se pudo generar el PDF. Intenta de nuevo."); }
+    b.disabled = false; b.textContent = "⬇ Descargar resultados (PDF)";
+  };
 }
 addEventListener("hashchange", render);
 render();

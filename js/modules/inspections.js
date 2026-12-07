@@ -19,16 +19,9 @@ hooks.inspection_record = () => rerender();
 const TOL_TYPES = { bilateral: "Bilateral", limits: "Límites (USL/LSL directos)", unilateral_pos: "Unilateral positivo", unilateral_neg: "Unilateral negativo" };
 const SERVICE_TYPES = ["Primera pieza", "Dimensional completo", "Recurrente", "Layout", "Otro"];
 
-/** De la tolerancia capturada, calcula USL/LSL — "limits" los toma directos, el resto los deriva */
-const round = (n) => Math.round(n * 1e6) / 1e6;   // evita residuos de punto flotante (25.4 - 0.05 = 25.35, no 25.349999999999998)
-export function computeLimits(type, nominal, tolPlus, tolMinus, uslRaw, lslRaw) {
-  const n = Number(nominal) || 0, tp = Number(tolPlus) || 0;
-  const tm = tolMinus === "" || tolMinus == null ? tp : Number(tolMinus);   // bilateral: un solo campo "±" alimenta ambos lados
-  if (type === "limits") return { usl: uslRaw === "" || uslRaw == null ? null : Number(uslRaw), lsl: lslRaw === "" || lslRaw == null ? null : Number(lslRaw) };
-  if (type === "unilateral_pos") return { usl: round(n + tp), lsl: n };    // el nominal se vuelve el LSL
-  if (type === "unilateral_neg") return { usl: n, lsl: round(n - tm) };   // el nominal se vuelve el USL
-  return { usl: round(n + tp), lsl: round(n - tm) };   // bilateral
-}
+// USL/LSL y lectura de medidas: en js/limits.js (los comparte la ficha pública pieza.html)
+import { computeLimits, pieceCount, measAt } from "../limits.js";
+export { computeLimits };
 
 /* ============================= FORMATOS ============================= */
 const formatRows = () => db.rows("inspection_formats").sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
@@ -194,8 +187,6 @@ function renderRegistros(root) {
 }
 
 /** Mediciones por pieza: measurements[item_id] es un arreglo, uno por cada pieza solicitada */
-function pieceCount(r) { return Math.max(1, Number(r.quantity) || 1); }
-function measAt(r, itemId, piece) { return r.measurements?.[itemId]?.[piece] || {}; }
 function resultsSummary(r, items) {
   let ok = 0, nok = 0;
   for (const it of items) for (let p = 0; p < pieceCount(r); p++) { const m = measAt(r, it.id, p); if (m.value == null) continue; m.result === "cumple" ? ok++ : nok++; }

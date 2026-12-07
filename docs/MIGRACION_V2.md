@@ -11,6 +11,7 @@ La v2 trae el diseño nuevo (barra superior, cursor neón, ajustes), **Yume AI**
 | `supabase/diagnostico.sql` | Cuenta los registros de cada tabla y muestra cómo están hoy reglas, políticas y funciones | No, solo lectura |
 | `supabase/26_supervisor_and_permissions.sql` | Solo completa lo que falte: rol `supervisor`, etapas del 8D y sus columnas. A `findings_select` le agrega "o lo creé yo", y a `actions_select` "o soy responsable de la acción". Conserva completas las reglas actuales | No. Solo amplía lectura de lo propio |
 | `supabase/28_workflow_transfer_fix.sql` | Restaura la regla de producción: cualquier persona de calidad puede trasladar un hallazgo. Conserva las etapas nuevas del 8D | No |
+| `supabase/29_piece_public_status.sql` | Función `piece_status`: la ficha del QR muestra "Registrado · En espera de resultados" o "Registro · Resultados disponibles" con descarga del PDF. Solo consulta por el id secreto del QR y no expone correos ni comentarios | No |
 | `supabase/27_part_line_shift_kiosk.sql` | Agrega 4 columnas vacías a `forms`, `shift` a `audits` y la función `kiosk_request_code` | No |
 
 Los dos SQL van dentro de una **transacción**: si algo no encaja, Postgres se detiene y **no aplica nada**. Ninguno usa `DROP TABLE`, `DELETE`, `TRUNCATE` ni `UPDATE` sobre datos.

@@ -3,7 +3,7 @@
    Pestañas: Etiqueta (diseñador visual) · Impresora · Ficha del QR · Seguridad
    Se protege con un PIN para que nadie en piso cambie la impresora o el diseño.
    ===================================================================== */
-import { FIELDS, PRESETS, SAMPLE, renderLabel, newElement, defaultElements, saveSettings, pickPrinter, printLabel, support, qrContent } from "./label.js";
+import { FIELDS, PRESETS, SAMPLE, renderLabel, newElement, defaultElements, saveSettings, pickPrinter, printLabel, support, qrContent, DEFAULT_SERVICES } from "./label.js";
 import { PIECE_FIELDS } from "./link.js";
 
 export const PREVIEW_PAGE = "pieza.html";   // ficha pública de prueba (relativa al Kiosko)
@@ -63,7 +63,7 @@ export function openLabelSettings(current, onSaved) {
   const s = clone(current); let tab = "label", sel = s.elements[0]?.id || null, status = "";
   const ov = document.createElement("div"); ov.className = "lb-ov";
   ov.innerHTML = `<div class="lb" role="dialog" aria-label="Configuración de etiquetas"><div class="lb-h"><span style="font-size:22px">⚙</span><h2>Etiquetas e impresora</h2><button class="lb-btn sm" data-x>Cerrar</button></div>
-    <div class="lb-tabs">${[["label", "Etiqueta"], ["printer", "Impresora"], ["qr", "Ficha del QR"], ["sec", "Seguridad"]].map(([k, l]) => `<button class="lb-tab" data-tab="${k}">${l}</button>`).join("")}</div>
+    <div class="lb-tabs">${[["label", "Etiqueta"], ["printer", "Impresora"], ["qr", "Ficha del QR"], ["svc", "Servicios"], ["sec", "Seguridad"]].map(([k, l]) => `<button class="lb-tab" data-tab="${k}">${l}</button>`).join("")}</div>
     <div class="lb-b"></div><div class="lb-f"><button class="lb-btn" data-x>Cancelar</button><button class="lb-btn pri" data-save>Guardar</button></div></div>`;
   document.body.appendChild(ov);
   const body = ov.querySelector(".lb-b"), close = () => ov.remove();
@@ -217,6 +217,45 @@ export function openLabelSettings(current, onSaved) {
     </div>`;
   }
 
+  /* -------------------- Pestaña: Servicios de inspección -------------------- */
+  if (!Array.isArray(s.services) || !s.services.length) s.services = DEFAULT_SERVICES.slice();
+  function paintSvc() {
+    body.innerHTML = `<div class="lb-p" style="max-width:620px">
+      <h3>Servicios de inspección</h3>
+      <p class="lb-note">Son las opciones que ve el operador en «Servicio de inspección». Puedes agregar, renombrar, ordenar o quitar. Se aplican al pulsar <b>Guardar</b>.</p>
+      <div style="display:grid;gap:8px">${s.services.map((v, i) => `<div style="display:flex;gap:6px;align-items:center">
+        <input data-svc="${i}" value="${esc(v)}" maxlength="60" style="flex:1;min-height:44px;border:2px solid transparent;border-radius:12px;background:var(--surface-2,#F4F8FB);color:var(--ink,#0F1B2D);padding:0 12px;font:500 15px inherit;font-family:inherit">
+        <button class="lb-btn sm" data-svc-up="${i}" ${i === 0 ? "disabled" : ""} title="Subir">↑</button>
+        <button class="lb-btn sm" data-svc-down="${i}" ${i === s.services.length - 1 ? "disabled" : ""} title="Bajar">↓</button>
+        <button class="lb-btn sm danger" data-svc-del="${i}" title="Quitar">✕</button></div>`).join("")}</div>
+      <form data-svc-add style="display:flex;gap:6px"><input name="svc" placeholder="Nuevo servicio, ej. Inspección de recibo" maxlength="60" style="flex:1;min-height:44px;border:2px solid transparent;border-radius:12px;background:var(--surface-2,#F4F8FB);color:var(--ink,#0F1B2D);padding:0 12px;font:500 15px inherit;font-family:inherit"><button class="lb-btn pri">+ Agregar</button></form>
+      <div class="lb-status">${esc(status)}</div>
+      <div><button class="lb-btn sm" data-svc-reset>Restablecer servicios de fábrica</button></div>
+    </div>`;
+  }
+  body.addEventListener("input", (e) => { if (tab === "svc" && e.target.dataset.svc != null) s.services[Number(e.target.dataset.svc)] = e.target.value; });
+  body.addEventListener("click", (e) => {
+    if (tab !== "svc") return;
+    const t = e.target.closest("button"); if (!t) return;
+    const swap = (i, j) => { [s.services[i], s.services[j]] = [s.services[j], s.services[i]]; };
+    if (t.dataset.svcUp != null) { const i = Number(t.dataset.svcUp); swap(i, i - 1); }
+    else if (t.dataset.svcDown != null) { const i = Number(t.dataset.svcDown); swap(i, i + 1); }
+    else if (t.dataset.svcDel != null) { if (s.services.length === 1) { status = "Deja al menos un servicio."; } else s.services.splice(Number(t.dataset.svcDel), 1); }
+    else if (t.dataset.svcReset != null) s.services = DEFAULT_SERVICES.slice();
+    else return;
+    paint();
+  });
+  body.addEventListener("submit", (e) => {
+    if (tab !== "svc" || !e.target.matches("[data-svc-add]")) return;
+    e.preventDefault(); const v = e.target.svc.value.trim();
+    if (!v) return;
+    if (s.services.some((x) => x.trim().toLowerCase() === v.toLowerCase())) status = "Ese servicio ya existe.";
+    else { s.services.push(v); status = ""; }
+    paint(); body.querySelector("[data-svc-add] input")?.focus();
+  });
+  const saveBtn = ov.querySelector("[data-save]"), origSave = saveBtn.onclick;
+  saveBtn.onclick = () => { s.services = [...new Set(s.services.map((x) => x.trim()).filter(Boolean))]; if (!s.services.length) s.services = DEFAULT_SERVICES.slice(); origSave(); };
+
   /* -------------------- Pestaña: Seguridad -------------------- */
   function paintSec() {
     body.innerHTML = `<div class="lb-p" style="max-width:520px"><h3>PIN del Kiosko</h3><p class="lb-note">El engrane ⚙ pide este PIN para que solo Calidad cambie la impresora o el diseño de la etiqueta. El PIN de fábrica es <b>1234</b>: cámbialo.</p>
@@ -226,7 +265,7 @@ export function openLabelSettings(current, onSaved) {
 
   function paint() {
     ov.querySelectorAll(".lb-tab").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
-    ({ label: paintLabel, printer: paintPrinter, qr: paintQr, sec: paintSec })[tab]();
+    ({ label: paintLabel, printer: paintPrinter, qr: paintQr, svc: paintSvc, sec: paintSec })[tab]();
   }
   paint();
   return { close };

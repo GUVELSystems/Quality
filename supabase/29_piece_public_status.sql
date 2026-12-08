@@ -39,7 +39,7 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object(
            'id', i->'id', 'position', i->'position', 'balloon_no', i->'balloon_no', 'description', i->'description',
            'item_type', i->'item_type', 'tolerance_type', i->'tolerance_type', 'nominal', i->'nominal',
-           'tol_plus', i->'tol_plus', 'tol_minus', i->'tol_minus', 'usl', i->'usl', 'lsl', i->'lsl')
+           'tol_plus', i->'tol_plus', 'tol_minus', i->'tol_minus', 'usl', i->'usl', 'lsl', i->'lsl', 'gauge', i->'gauge')
          order by (i->>'position')::numeric nulls last), '[]'::jsonb)
     into items
     from (select to_jsonb(it) i from public.inspection_format_items it where it.format_id = nullif(rec->>'format_id', '')::uuid) s;
@@ -52,7 +52,8 @@ begin
     'record', jsonb_build_object(
       'code', rec->>'code', 'part_number', rec->>'part_number', 'part_name', rec->>'part_name',
       'lot_number', rec->>'lot_number', 'quantity', rec->'quantity', 'measurements', rec->'measurements',
-      'overall_result', rec->>'overall_result', 'sent_at', rec->'sent_at', 'status', rec->>'status'),
+      'overall_result', rec->>'overall_result', 'sent_at', rec->'sent_at', 'status', rec->>'status',
+      'temperature', rec->'temperature', 'humidity', rec->'humidity', 'edited_at', rec->'edited_at'),
     'request', jsonb_build_object(
       'created_at', req->'created_at', 'requester_name', req->>'requester_name', 'service_type', req->>'service_type',
       'shift', req->>'shift', 'purchase_order', req->>'purchase_order', 'operation_no', req->>'operation_no'));

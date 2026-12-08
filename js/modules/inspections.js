@@ -82,9 +82,11 @@ function itemRow(f, it, i, editable) {
     <td><input class="input sm" data-input="insf" data-key="${dk("description")}" value="${esc(get("description"))}" ${dis} style="min-width:150px"></td>
     <td>${typeSel}</td>`;
   const del = editable ? `<td><button type="button" class="btn sm ghost icon danger" data-action="insf-item-del" data-id="${it.id}">${icon("close")}</button></td>` : "";
+  // Equipo con que se mide esta característica (vernier, micrómetro, CMM, gauge pasa/no pasa…)
+  const gauge = `<td><input class="input sm" data-input="insf" data-key="${dk("gauge")}" value="${esc(get("gauge"))}" ${dis} list="insf-gauges" placeholder="Ej. Vernier digital" style="min-width:140px"></td>`;
 
   if (itemType === "atributo") {
-    return `<tr data-item="${it.id}">${head}<td colspan="6" class="muted" style="font-size:12.5px">Se evalúa OK / NOK al capturar la medición — sin tolerancia numérica.</td>${del}</tr>`;
+    return `<tr data-item="${it.id}">${head}<td colspan="6" class="muted" style="font-size:12.5px">Se evalúa OK / NOK al capturar la medición — sin tolerancia numérica.</td>${gauge}${del}</tr>`;
   }
   const lim = computeLimits(type, get("nominal"), get("tol_plus"), get("tol_minus"), get("usl"), get("lsl"));
   const tolSel = `<select class="select sm" data-change="insf-pick" data-key="${dk("tolerance_type")}" data-item="${it.id}" ${dis}>${Object.entries(TOL_TYPES).map(([k, l]) => `<option value="${k}" ${k === type ? "selected" : ""}>${l}</option>`).join("")}</select>`;
@@ -99,6 +101,7 @@ function itemRow(f, it, i, editable) {
     <td>${uslCell}</td>
     <td>${lslCell}</td>
     <td><input class="input sm" data-input="insf" data-key="${dk("unit")}" value="${esc(get("unit"))}" ${dis} style="width:50px" placeholder="mm"></td>
+    ${gauge}
     ${del}
   </tr>`;
 }
@@ -126,8 +129,9 @@ function renderFormatoDetail(root, id) {
     <div class="panel" style="padding:16px">
       <h3 style="margin-bottom:10px">Características (balloons)</h3>
       <div class="table-wrap"><table class="table insf-grid"><thead><tr>
-        <th>No.</th><th>Descripción</th><th>Tipo</th><th>Tolerancia</th><th>Nominal</th><th>Valor</th><th>USL</th><th>LSL</th><th>Unidad</th>${editable ? "<th></th>" : ""}
-      </tr></thead><tbody>${items.map((it, i) => itemRow(f, it, i, editable)).join("") || `<tr><td colspan="11" class="muted" style="padding:14px">Sin características todavía.</td></tr>`}</tbody></table></div>
+        <th>No.</th><th>Descripción</th><th>Tipo</th><th>Tolerancia</th><th>Nominal</th><th>Valor</th><th>USL</th><th>LSL</th><th>Unidad</th><th>Equipo de medición</th>${editable ? "<th></th>" : ""}
+      </tr></thead><tbody>${items.map((it, i) => itemRow(f, it, i, editable)).join("") || `<tr><td colspan="12" class="muted" style="padding:14px">Sin características todavía.</td></tr>`}</tbody></table></div>
+      <datalist id="insf-gauges">${[...new Set(db.rows("inspection_format_items").map((x) => (x.gauge || "").trim()).filter(Boolean))].sort().map((g) => `<option value="${esc(g)}">`).join("")}</datalist>
       ${editable ? `<div class="toolbar" style="margin-top:10px">
         <button type="button" class="btn sm" data-action="insf-item-add" data-id="${f.id}">${icon("plus")} Agregar característica</button>
         <button type="button" class="btn sm primary" data-action="insf-save" data-id="${f.id}">${icon("check2")} Guardar características</button>
@@ -240,8 +244,18 @@ function renderRegistroDetail(root, id) {
   setHead({ eyebrow: `Registros · ${esc(r.code)}`, title: r.part_number, subtitle: r.part_name,
     actions: `<a class="btn" href="#/inspecciones/registros">${icon("chevL")} Salir</a>${sent ? `<span class="badge" data-tone="ok">Enviado ${fmtDateTime(r.sent_at)}</span>` : ""}${log.length || r.edited_at ? `<span class="badge" data-tone="warn">Corregido ${fmtDateTime(log[log.length - 1]?.at || r.edited_at)}</span>` : ""}${sent && db.can.admin && !editing ? `<button type="button" class="btn" data-action="insp-rec-edit" data-id="${r.id}">${icon("edit")} Editar registro</button>` : ""}` });
   const dl = (k, v) => `<div class="insp-dl-item"><dt>${esc(k)}</dt><dd>${v}</dd></div>`;
+  const envVal = (k) => db.state.drafts[`env:${r.id}:${k}`] ?? r[k] ?? "";
+  const envMissing = envVal("temperature") === "" || envVal("humidity") === "";
   root.innerHTML = `<div class="insp-rec-grid">
     <div class="insp-rec-col-main">
+      <div class="panel" style="padding:14px 16px${!locked && envMissing ? ";box-shadow:0 0 0 2px var(--watch) inset" : ""}">
+        <h3 class="insp-h3">Condiciones de medición</h3>
+        <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
+          <label class="field" style="min-width:150px"><span>Temperatura (°C) <b style="color:var(--stop)">*</b></span><input class="input" type="number" step="0.1" data-input="insr-env" data-key="env:${r.id}:temperature" value="${esc(envVal("temperature"))}" ${locked ? "disabled" : ""} placeholder="Ej. 20.5" style="width:150px"></label>
+          <label class="field" style="min-width:150px"><span>Humedad relativa (%) <b style="color:var(--stop)">*</b></span><input class="input" type="number" step="0.1" min="0" max="100" data-input="insr-env" data-key="env:${r.id}:humidity" value="${esc(envVal("humidity"))}" ${locked ? "disabled" : ""} placeholder="Ej. 45" style="width:150px"></label>
+          ${!locked && envMissing ? `<p class="muted" style="margin:0 0 10px;font-size:12.5px">Registra la temperatura y la humedad del área de medición. Se piden antes de confirmar.</p>` : ""}
+        </div>
+      </div>
       <div class="panel" style="padding:14px 16px">
         <h3 class="insp-h3">Detalles de la solicitud</h3>
         <dl class="insp-dl">
@@ -257,11 +271,11 @@ function renderRegistroDetail(root, id) {
       <div class="panel insp-rec-meas" style="padding:14px 16px">
         <h3 class="insp-h3">Mediciones${pieces > 1 ? ` <small class="muted">(${pieces} piezas solicitadas)</small>` : ""}</h3>
         ${editing ? `<div class="note" style="margin-bottom:12px"><b>Modo corrección (administrador).</b> Corrige las mediciones que se capturaron mal y da clic en <b>Guardar corrección</b>. Se pedirá el motivo y quedará registrado quién y cuándo lo corrigió.</div>` : ""}
-        <div class="table-wrap"><table class="table"><thead><tr><th>No.</th><th>Descripción</th><th>LSL</th><th>Nominal</th><th>USL</th>${Array.from({ length: pieces }, (_, p) => `<th>Pieza ${p + 1}</th>`).join("")}</tr></thead><tbody>
+        <div class="table-wrap"><table class="table"><thead><tr><th>No.</th><th>Descripción</th><th>LSL</th><th>Nominal</th><th>USL</th><th>Equipo</th>${Array.from({ length: pieces }, (_, p) => `<th>Pieza ${p + 1}</th>`).join("")}</tr></thead><tbody>
         ${items.map((it) => {
           const isAttr = it.item_type === "atributo";
           const lim = isAttr ? {} : computeLimits(it.tolerance_type, it.nominal, it.tol_plus, it.tol_minus, it.usl, it.lsl);
-          return `<tr><td>${esc(it.balloon_no)}</td><td>${esc(it.description)}</td><td class="mono">${isAttr ? "—" : lim.lsl ?? "—"}</td><td class="mono">${isAttr ? "—" : it.nominal ?? "—"}</td><td class="mono">${isAttr ? "—" : lim.usl ?? "—"}</td>
+          return `<tr><td>${esc(it.balloon_no)}</td><td>${esc(it.description)}</td><td class="mono">${isAttr ? "—" : lim.lsl ?? "—"}</td><td class="mono">${isAttr ? "—" : it.nominal ?? "—"}</td><td class="mono">${isAttr ? "—" : lim.usl ?? "—"}</td><td class="muted" style="font-size:12.5px">${esc(it.gauge || "—")}</td>
             ${Array.from({ length: pieces }, (_, p) => {
               const m = cellState(r, it, p), key = mKey(r.id, it.id, p);
               const tone = m.value == null ? "" : m.result === "cumple" ? "insp-cell-ok" : "insp-cell-bad";
@@ -506,7 +520,7 @@ on("insf-save", async (el) => {
   for (const it of items) {
     const dk = (k) => db.state.drafts[`insf:${it.id}:${k}`];
     const itemType = dk("item_type") ?? it.item_type ?? "variable";
-    const patch = { balloon_no: dk("balloon_no") ?? it.balloon_no, description: dk("description") ?? it.description, item_type: itemType };
+    const patch = { balloon_no: dk("balloon_no") ?? it.balloon_no, description: dk("description") ?? it.description, item_type: itemType, gauge: ((dk("gauge") ?? it.gauge) || "").trim() || null };
     if (itemType === "atributo") {
       patch.tolerance_type = null; patch.nominal = null; patch.tol_plus = null; patch.tol_minus = null; patch.usl = null; patch.lsl = null; patch.unit = null;
     } else {
@@ -524,12 +538,25 @@ on("insf-save", async (el) => {
 });
 
 on("insp-req-new", () => newRequestForm());
-on("insp-req-attend", async (el) => {
+/** Atender: primero se registran las condiciones ambientales del área de medición */
+on("insp-req-attend", (el) => {
   const r = db.get("inspection_requests", el.dataset.id);
-  const rec = await db.insert("inspection_records", { request_id: r.id, format_id: r.format_id, part_number: r.part_number, part_name: r.part_name, lot_number: r.lot_number, quantity: r.quantity, inspector_id: db.state.profile.id });
-  await db.update("inspection_requests", r.id, { status: "atendida", record_id: rec.id });
-  toast(`Solicitud atendida · registro ${rec.code} creado`, "ok");
-  navigate(`inspecciones/registro/${rec.id}`);
+  openForm({
+    eyebrow: `${r.code} · ${r.part_number}`, title: "Condiciones de medición", submitLabel: "Atender solicitud",
+    intro: `<div class="note" style="margin-bottom:14px">Registra la temperatura y la humedad del área donde se hará la medición. Quedan en el registro, en el PDF y en el Excel.</div>`,
+    fields: [
+      { name: "temperature", label: "Temperatura (°C)", type: "number", required: true, step: "0.1", placeholder: "Ej. 20.5" },
+      { name: "humidity", label: "Humedad relativa (%)", type: "number", required: true, step: "0.1", min: 0, max: 100, placeholder: "Ej. 45" },
+    ],
+    onSubmit: async (v) => {
+      const env = { temperature: v.temperature ?? null, humidity: v.humidity ?? null };
+      const err = envProblem(env); if (err) { toast(err, "danger"); return false; }   // false: el diálogo sigue abierto
+      const rec = await db.insert("inspection_records", { request_id: r.id, format_id: r.format_id, part_number: r.part_number, part_name: r.part_name, lot_number: r.lot_number, quantity: r.quantity, inspector_id: db.state.profile.id, ...env });
+      await db.update("inspection_requests", r.id, { status: "atendida", record_id: rec.id });
+      toast(`Solicitud atendida · registro ${rec.code} creado`, "ok");
+      navigate(`inspecciones/registro/${rec.id}`);
+    },
+  });
 });
 on("insp-rec-open", (el) => navigate(`inspecciones/registro/${el.dataset.id}`));
 /** Mientras se escribe, colorea la celda de una vez (antes de Guardar/Confirmar) — sin esperar nada */
@@ -543,6 +570,15 @@ function paintLiveCell(el) {
   td.classList.add(evalRaw(it, v).result === "cumple" ? "insp-cell-ok" : "insp-cell-bad");
 }
 onInput("insr", (el) => { db.state.drafts[el.dataset.key] = el.value; paintLiveCell(el); });
+onInput("insr-env", (el) => { db.state.drafts[el.dataset.key] = el.value; });
+/** Temperatura y humedad: lo escrito en pantalla o lo guardado. Número o null. */
+function collectEnv(r) {
+  const num = (k) => { const raw = db.state.drafts[`env:${r.id}:${k}`] ?? r[k]; return raw === "" || raw == null || !Number.isFinite(Number(raw)) ? null : Number(raw); };
+  return { temperature: num("temperature"), humidity: num("humidity") };
+}
+const envProblem = (env) => env.temperature == null || env.humidity == null ? "Registra la temperatura y la humedad de la medición."
+  : env.humidity < 0 || env.humidity > 100 ? "La humedad debe estar entre 0 y 100 %." : env.temperature < -20 || env.temperature > 60 ? "Revisa la temperatura: parece fuera de rango (°C)." : "";
+const clearEnvDrafts = (recId) => { for (const k of Object.keys(db.state.drafts)) if (k.startsWith(`env:${recId}:`)) delete db.state.drafts[k]; };
 onChange("insr-attr", (el) => { db.state.drafts[el.dataset.key] = el.value; paintLiveCell(el); });
 /** Junta lo capturado en pantalla (meas:registro:item:pieza) en measurements[item][pieza] = {value, result}.
  *  El resultado general se calcula con TODAS las mediciones (guardadas + nuevas), no solo con las nuevas. */
@@ -562,8 +598,8 @@ function collectMeasurements(r) {
 }
 on("insp-rec-save", async (el) => {
   const r = db.get("inspection_records", el.dataset.id), { measurements, allOk, any } = collectMeasurements(r);
-  await db.update("inspection_records", r.id, { measurements, overall_result: any ? (allOk ? "cumple" : "no_cumple") : null });
-  clearMeasDrafts(r.id);
+  await db.update("inspection_records", r.id, { measurements, overall_result: any ? (allOk ? "cumple" : "no_cumple") : null, ...collectEnv(r) });
+  clearMeasDrafts(r.id); clearEnvDrafts(r.id);
   toast("Mediciones guardadas", "ok"); await rerender();
 });
 /** Último dibujo baloneado del formato, en bytes, para la hoja horizontal del PDF */
@@ -595,7 +631,7 @@ on("insp-rec-xlsx", async (el) => {
 
 /* ---- Corrección de un registro ya enviado: solo administrador, con motivo e historial ---- */
 on("insp-rec-edit", (el) => { if (!db.can.admin) return; correcting = el.dataset.id; clearMeasDrafts(correcting); rerender(); });
-on("insp-rec-edit-cancel", (el) => { clearMeasDrafts(el.dataset.id); correcting = null; rerender(); });
+on("insp-rec-edit-cancel", (el) => { clearMeasDrafts(el.dataset.id); clearEnvDrafts(el.dataset.id); correcting = null; rerender(); });
 on("insp-rec-correct", (el) => {
   if (!db.can.admin) return toast("Solo un administrador puede corregir un registro enviado.", "danger");
   const r = db.get("inspection_records", el.dataset.id), items = itemsOf(r.format_id);
@@ -605,6 +641,12 @@ on("insp-rec-correct", (el) => {
   for (const it of items) for (let p = 0; p < pieceCount(r); p++) {
     const before = show(measAt(r, it.id, p)), after = show(measAt({ ...r, measurements }, it.id, p));
     if (before !== after) changes.push({ item: it.balloon_no ? `#${it.balloon_no}` : it.description, piece: p + 1, from: before, to: after });
+  }
+  const env = collectEnv(r), envErr = envProblem(env);
+  if (envErr) return toast(envErr, "danger");
+  for (const [k, label] of [["temperature", "Temperatura °C"], ["humidity", "Humedad %"]]) {
+    const before = r[k] == null || r[k] === "" ? null : String(Number(r[k])), after = env[k] == null ? null : String(env[k]);
+    if (before !== after) changes.push({ item: label, piece: 1, from: before, to: after });
   }
   if (!changes.length) return toast("No hay cambios en las mediciones.", "warn");
   const newResult = any ? (allOk ? "cumple" : "no_cumple") : null;
@@ -620,8 +662,8 @@ on("insp-rec-correct", (el) => {
     onSubmit: async (v) => {
       const entry = { at: new Date().toISOString(), by: db.state.profile.id, by_name: db.state.profile.full_name || "", reason: (v.reason || "").trim(), changes, result_before: r.overall_result || null, result_after: newResult };
       const log = [...(Array.isArray(r.edit_log) ? r.edit_log : []), entry];
-      await db.update("inspection_records", r.id, { measurements, overall_result: newResult, edited_at: entry.at, edited_by: entry.by, edit_log: log });
-      clearMeasDrafts(r.id); correcting = null;
+      await db.update("inspection_records", r.id, { measurements, overall_result: newResult, edited_at: entry.at, edited_by: entry.by, edit_log: log, ...env });
+      clearMeasDrafts(r.id); clearEnvDrafts(r.id); correcting = null;
       if (v.resend === "si") {
         const fixed = db.get("inspection_records", r.id);
         let pdfBase64 = null;
@@ -636,6 +678,8 @@ on("insp-rec-correct", (el) => {
 });
 on("insp-rec-confirm", (el) => {
   const r = db.get("inspection_records", el.dataset.id);
+  const env = collectEnv(r), envErr = envProblem(env);
+  if (envErr) { toast(envErr, "danger"); document.querySelector('[data-input="insr-env"]')?.focus(); return; }
   openForm({
     eyebrow: r.code, title: "Añadir destinatario", submitLabel: "Confirmar y enviar", size: "wide",
     fields: [{ name: "cc", label: "Destinatarios adicionales (separados por coma)", span2: true, placeholder: "calidad@empresa.com, supervisor@empresa.com" }],
@@ -643,8 +687,8 @@ on("insp-rec-confirm", (el) => {
     onSubmit: async (v) => {
       const cc = (v.cc || "").split(",").map((s) => s.trim()).filter(Boolean);
       const { measurements, allOk, any } = collectMeasurements(r);
-      await db.update("inspection_records", r.id, { measurements, overall_result: any ? (allOk ? "cumple" : "no_cumple") : r.overall_result, status: "enviado", sent_at: new Date().toISOString(), sent_by: db.state.profile.id, cc_emails: cc });
-      clearMeasDrafts(r.id);
+      await db.update("inspection_records", r.id, { measurements, overall_result: any ? (allOk ? "cumple" : "no_cumple") : r.overall_result, status: "enviado", sent_at: new Date().toISOString(), sent_by: db.state.profile.id, cc_emails: cc, ...env });
+      clearMeasDrafts(r.id); clearEnvDrafts(r.id);
       const sent = db.get("inspection_records", r.id);
       let pdfBase64 = null;
       try { pdfBase64 = await resultPdf(sent, false); }   // resultados + hoja horizontal con el dibujo

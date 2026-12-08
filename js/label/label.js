@@ -42,9 +42,12 @@ export function defaultSettings() {
     publicUrl: "https://quality.guvelsystems.com/pieza.html",
     pieceFields: DEFAULT_PIECE_FIELDS.slice(),
     pin: "1234",
+    services: DEFAULT_SERVICES.slice(),
     elements: defaultElements(),
   };
 }
+/** Servicios de inspección que el Kiosko ofrece (se cambian en el engrane ⚙ → Servicios) */
+export const DEFAULT_SERVICES = ["Primera pieza", "Dimensional completo", "Recurrente", "Layout", "Otro"];
 export function loadSettings() {
   try { const s = JSON.parse(localStorage.getItem(LS) || "null"); if (s?.elements) return { ...defaultSettings(), ...s, size: { ...defaultSettings().size, ...s.size }, printer: { ...defaultSettings().printer, ...s.printer } }; } catch { /* sin datos */ }
   return defaultSettings();

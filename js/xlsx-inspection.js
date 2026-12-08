@@ -103,7 +103,7 @@ const numOr = (v) => (v == null || v === "" ? "—" : Number.isFinite(Number(v))
 
 /** Mismos parámetros que exportInspectionResult (sin dibujo). Descarga el .xlsx; con download:false devuelve el Blob. */
 export async function exportInspectionExcel(record, { formatCode, request, items, pieces, measAt, computeLimits, sentByName, download = true }) {
-  const nCols = 6 + pieces, last = colName(nCols - 1);
+  const nCols = 7 + pieces, last = colName(nCols - 1);
   const rows = [], merges = [], heights = {};
   rows.push([{ v: "GUVEL QUALITY · Resultado de inspección dimensional", s: S.title }]); merges.push(`A1:${last}1`); heights[0] = 24;
   rows.push([{ v: `${record.code} · ${record.part_number || ""} — ${record.part_name || ""}`, s: S.bold }]); merges.push(`A2:${last}2`);
@@ -114,6 +114,8 @@ export async function exportInspectionExcel(record, { formatCode, request, items
     ["FORMATO", formatCode || "—"], ["LOTE", record.lot_number || "—"], ["CANTIDAD", record.quantity ?? "—"],
     ["SOLICITANTE", request?.requester_name || "—"], ["CORREO", request?.requester_email || "—"], ["SERVICIO", request?.service_type || "—"],
     ["TURNO", request?.shift || "—"], ["ORDEN DE COMPRA", request?.purchase_order || "—"], ["NO. DE OPERACIÓN", request?.operation_no || "—"],
+    ["TEMPERATURA (°C)", record.temperature == null || record.temperature === "" ? "—" : Number(record.temperature)],
+    ["HUMEDAD RELATIVA (%)", record.humidity == null || record.humidity === "" ? "—" : Number(record.humidity)], ["", ""],
   ];
   // 3 pares por renglón: etiqueta arriba, valor abajo (como en el PDF), en las columnas B, D y F
   for (let i = 0; i < info.length; i += 3) {
@@ -123,7 +125,7 @@ export async function exportInspectionExcel(record, { formatCode, request, items
   }
   rows.push([]);
 
-  const head = ["No.", "Descripción", "Tipo", "LSL", "Nominal", "USL", ...Array.from({ length: pieces }, (_, p) => `Pieza ${p + 1}`)];
+  const head = ["No.", "Descripción", "Tipo", "LSL", "Nominal", "USL", "Equipo de medición", ...Array.from({ length: pieces }, (_, p) => `Pieza ${p + 1}`)];
   rows.push(head.map((h) => ({ v: h, s: S.head }))); heights[rows.length - 1] = 20;
   let ok = 0, nok = 0;
   for (const it of items) {
@@ -132,6 +134,7 @@ export async function exportInspectionExcel(record, { formatCode, request, items
     const row = [
       { v: numOr(it.balloon_no), s: S.num }, { v: it.description || "", s: S.cell }, { v: attr ? "Atributo" : "Variable", s: S.num },
       { v: attr ? "—" : numOr(lim.lsl), s: S.num }, { v: attr ? "—" : numOr(it.nominal), s: S.num }, { v: attr ? "—" : numOr(lim.usl), s: S.num },
+      { v: it.gauge || "—", s: S.cell },
     ];
     for (let p = 0; p < pieces; p++) {
       const m = measAt(record, it.id, p);
@@ -153,7 +156,7 @@ export async function exportInspectionExcel(record, { formatCode, request, items
     merges.push(`A${rows.length}:${last}${rows.length}`);
   }
 
-  const widths = [8, 38, 10, 11, 11, 11, ...Array.from({ length: pieces }, () => 11)];
+  const widths = [8, 38, 10, 11, 11, 11, 20, ...Array.from({ length: pieces }, () => 11)];
   const blob = await buildXlsx(record.code || "Registro", sheetXml(rows, { widths, merges, heights }));
   if (download) { downloadBlob(blob, `${record.code}_${record.part_number}.xlsx`); return null; }
   return blob;

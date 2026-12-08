@@ -61,6 +61,30 @@
   .k-label canvas { width: min(260px, 70vw); height: auto; image-rendering: pixelated; background: #fff; border-radius: 6px; box-shadow: 0 6px 20px rgba(15,27,45,.16); }
   .k-print { font-size: 14px; font-weight: 600; } .k-print.ok { color: var(--ok-ink); } .k-print.bad { color: var(--stop-ink); }
   .k-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  /* Selector de número de parte y de globos (ventana emergente) */
+  .k-pick { width: 100%; min-height: 64px; display: flex; align-items: center; gap: 12px; padding: 10px 16px; border: 2px dashed var(--line, #C9D6E2); border-radius: 16px; background: var(--surface-2); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .k-pick:hover { border-color: var(--flow); }
+  .k-pick.on { border-style: solid; border-color: var(--flow); background: var(--flow-soft); }
+  .k-pick .ic { font-size: 22px; } .k-pick b { display: block; font-size: 17px; } .k-pick span { display: block; font-size: 13px; color: var(--text-2); }
+  .k-pick .ch { margin-left: auto; font-size: 13px; font-weight: 700; color: var(--flow-ink, var(--flow)); }
+  .k-lblrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .k-mini { min-height: 40px; padding: 0 14px; border: 0; border-radius: 99px; background: var(--flow-soft); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+  .k-tags { display: flex; flex-wrap: wrap; gap: 6px; } .k-tags span { padding: 4px 10px; border-radius: 99px; background: var(--flow-soft); font-size: 13px; font-weight: 700; }
+  .k-ov { position: fixed; inset: 0; z-index: 40; background: rgba(15,27,45,.45); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); display: grid; place-items: center; padding: 14px; animation: kIn .2s; }
+  .k-dlg { width: min(640px, 100%); max-height: calc(100dvh - 28px); display: flex; flex-direction: column; background: var(--surface); border-radius: 24px; box-shadow: 0 24px 60px rgba(15,27,45,.3); overflow: hidden; }
+  .k-dlg-h { display: flex; align-items: center; gap: 10px; padding: 18px 20px 10px; } .k-dlg-h h2 { margin: 0; font-size: 20px; flex: 1; }
+  .k-x { width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--ink); font-size: 20px; cursor: pointer; }
+  .k-search { margin: 0 20px 10px; position: relative; } .k-search input { width: 100%; min-height: 54px; padding: 0 14px 0 46px; border: 2px solid transparent; border-radius: 14px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 17px; }
+  .k-search input:focus { outline: none; border-color: var(--flow); } .k-search::before { content: "🔍"; position: absolute; left: 15px; top: 50%; transform: translateY(-50%); font-size: 18px; }
+  .k-list { overflow: auto; padding: 4px 20px 16px; display: grid; gap: 8px; }
+  .k-opt { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 62px; padding: 10px 14px; border: 2px solid transparent; border-radius: 14px; background: var(--surface-2); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .k-opt:hover { border-color: var(--flow); } .k-opt[aria-pressed="true"], .k-opt:has(input:checked) { border-color: var(--flow); background: var(--flow-soft); }
+  .k-opt b { font-size: 16px; font-variant-numeric: tabular-nums; } .k-opt span { display: block; font-size: 13px; color: var(--text-2); }
+  .k-opt input { width: 24px; height: 24px; accent-color: var(--flow); flex: none; }
+  .k-opt .k-ball { flex: none; width: 38px; height: 38px; border-radius: 50%; border: 2.5px solid var(--stop, #E83B3B); display: grid; place-items: center; font-weight: 800; color: var(--stop-ink, #C42525); font-size: 14px; }
+  .k-dlg-f { display: flex; gap: 8px; padding: 12px 20px 18px; border-top: 1px solid var(--line-soft, #DDE6EE); } .k-dlg-f button { flex: 1; min-height: 54px; border: 0; border-radius: 14px; font: inherit; font-weight: 700; font-size: 16px; cursor: pointer; background: var(--surface-2); color: var(--ink); }
+  .k-dlg-f button.pri { background: #0F1B2D; color: #fff; }
+  .k-none { text-align: center; color: var(--text-2); padding: 24px 8px; }
   .k-foot { margin-top: 18px; font-size: 13px; color: var(--text-3); text-align: center; }
   @media (max-width: 560px) { .k-grid { grid-template-columns: 1fr; } .k-card { padding: 22px 18px; border-radius: 22px; } .k-card h1 { font-size: 22px; } }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
@@ -79,7 +103,7 @@ import { openLabelSettings, askPin, PREVIEW_PAGE } from "./js/label/designer.js"
 import { pieceLink } from "./js/label/link.js";
 
 let labels = loadSettings();   // diseño e impresora de ESTE equipo
-document.getElementById("gear").addEventListener("click", async () => { if (await askPin(labels)) openLabelSettings(labels, (s) => (labels = s)); });
+document.getElementById("gear").addEventListener("click", async () => { if (await askPin(labels)) openLabelSettings(labels, (s) => { labels = s; if (document.getElementById("kf")) boot(); }); });   // al guardar, el formulario toma los servicios nuevos
 
 const card = document.getElementById("card");
 const foot = document.getElementById("foot");
@@ -119,6 +143,12 @@ async function supabaseSource(slug) {
       return { code: `REF-${id.slice(0, 8).toUpperCase()}`, id };
     },
     company: slug,
+    /** Globos (características) del formato de ese número de parte — función pública inspection_kiosk_balloons */
+    async balloons(formatId) {
+      const { data, error } = await sb.rpc("inspection_kiosk_balloons", { p_slug: slug, p_format_id: formatId });
+      if (error) throw new Error("No se pudieron cargar los globos de este número de parte.");
+      return data || [];
+    },
   };
 }
 /** Modo demo: escribe en los mismos datos locales que usa el portal (mismo navegador) */
@@ -142,7 +172,59 @@ function demoSource() {
       localStorage.setItem(DEMO_KEY, JSON.stringify(db));
       return { code, id };
     },
+    async balloons(formatId) {
+      return (load()?.tables.inspection_format_items || []).filter((i) => i.format_id === formatId)
+        .sort((a, b) => (a.position ?? 0) - (b.position ?? 0)).map((i) => ({ balloon_no: i.balloon_no, description: i.description }));
+    },
   };
+}
+
+/* --------------------------- Ventanas emergentes --------------------------- */
+/** Elegir número de parte: lista completa con buscador (lupa). Resuelve con la parte o null. */
+function pickPart(parts, currentId) {
+  return new Promise((resolve) => {
+    const ov = document.createElement("div"); ov.className = "k-ov";
+    ov.innerHTML = `<div class="k-dlg" role="dialog" aria-label="Seleccionar número de parte">
+      <div class="k-dlg-h"><h2>Seleccionar número de parte</h2><button class="k-x" type="button" aria-label="Cerrar">✕</button></div>
+      <div class="k-search"><input type="search" placeholder="Buscar número de parte o descripción" aria-label="Buscar" autocomplete="off"></div>
+      <div class="k-list"></div></div>`;
+    document.body.appendChild(ov);
+    const list = ov.querySelector(".k-list"), q = ov.querySelector("input"), done = (v) => { ov.remove(); document.removeEventListener("keydown", key); resolve(v); };
+    const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    const paint = () => {
+      const t = norm(q.value).trim(), hits = parts.filter((p) => !t || norm(p.part_number).includes(t) || norm(p.part_name).includes(t));
+      list.innerHTML = hits.length ? hits.map((p) => `<button type="button" class="k-opt" data-id="${esc(p.format_id)}" aria-pressed="${p.format_id === currentId}"><div><b>${esc(p.part_number)}</b><span>${esc(p.part_name)}</span></div></button>`).join("")
+        : `<div class="k-none">Sin coincidencias para «${esc(q.value)}».</div>`;
+    };
+    const key = (e) => { if (e.key === "Escape") done(null); if (e.key === "Enter" && document.activeElement === q) { const first = list.querySelector(".k-opt"); if (first) first.click(); } };
+    document.addEventListener("keydown", key);
+    q.addEventListener("input", paint);
+    list.addEventListener("click", (e) => { const b = e.target.closest(".k-opt"); if (b) done(parts.find((p) => p.format_id === b.dataset.id)); });
+    ov.querySelector(".k-x").onclick = () => done(null);
+    ov.addEventListener("click", (e) => { if (e.target === ov) done(null); });
+    paint(); setTimeout(() => q.focus(), 60);
+  });
+}
+/** Elegir globos del número de parte (varios). Resuelve con la lista elegida, o null si se cancela. */
+function pickBalloons(part, balloons, selected) {
+  return new Promise((resolve) => {
+    const ov = document.createElement("div"); ov.className = "k-ov";
+    ov.innerHTML = `<div class="k-dlg" role="dialog" aria-label="Seleccionar globos">
+      <div class="k-dlg-h"><h2>Globos · ${esc(part.part_number)}</h2><button class="k-x" type="button" aria-label="Cerrar">✕</button></div>
+      ${balloons.length > 8 ? `<div class="k-search"><input type="search" placeholder="Buscar globo o característica" aria-label="Buscar" autocomplete="off"></div>` : ""}
+      <div style="display:flex;gap:8px;padding:0 20px 8px"><button type="button" class="k-mini" data-all>Todos</button><button type="button" class="k-mini" data-none style="background:var(--surface-2)">Ninguno</button></div>
+      <div class="k-list">${balloons.length ? balloons.map((b) => `<label class="k-opt" data-txt="${esc(`${b.balloon_no} ${b.description}`.toLowerCase())}"><input type="checkbox" value="${esc(b.balloon_no)}" ${selected.includes(String(b.balloon_no)) ? "checked" : ""}><span class="k-ball">${esc(b.balloon_no)}</span><div><b>Globo ${esc(b.balloon_no)}</b><span>${esc(b.description || "")}</span></div></label>`).join("")
+        : `<div class="k-none">Este número de parte todavía no tiene globos capturados en su formato.</div>`}</div>
+      <div class="k-dlg-f"><button type="button" data-cancel>Cancelar</button><button type="button" class="pri" data-save>Guardar</button></div></div>`;
+    document.body.appendChild(ov);
+    const done = (v) => { ov.remove(); resolve(v); };
+    const boxes = () => [...ov.querySelectorAll(".k-list input")];
+    ov.querySelector(".k-x").onclick = ov.querySelector("[data-cancel]").onclick = () => done(null);
+    ov.querySelector("[data-all]").onclick = () => boxes().forEach((b) => { if (b.closest(".k-opt").style.display !== "none") b.checked = true; });
+    ov.querySelector("[data-none]").onclick = () => boxes().forEach((b) => (b.checked = false));
+    ov.querySelector("[data-save]").onclick = () => done(boxes().filter((b) => b.checked).map((b) => b.value));
+    ov.querySelector(".k-search input")?.addEventListener("input", (e) => { const t = e.target.value.trim().toLowerCase(); ov.querySelectorAll(".k-list .k-opt").forEach((o) => (o.style.display = !t || o.dataset.txt.includes(t) ? "" : "none")); });
+  });
 }
 
 /* ---------------------------------- Pantalla ---------------------------------- */
@@ -156,7 +238,8 @@ async function boot() {
   foot.textContent = `Solicitudes de inspección — ${src.label}`;
   if (!src.parts.length) { card.innerHTML = `<h1>Solicitud de inspección</h1><div class="k-empty">Todavía no hay números de parte disponibles para inspección. Contacta a Calidad.</div>`; return; }
 
-  const st = { format_id: "", service_type: "", shift: "" };
+  const st = { format_id: "", service_type: "", shift: "", balloons: [] };
+  const services = Array.isArray(labels.services) && labels.services.length ? labels.services : SERVICE_TYPES;
   card.innerHTML = `
     <div class="k-steps"><i class="on"></i><i></i><i></i></div>
     <h1>Solicitud de inspección</h1>
@@ -164,8 +247,8 @@ async function boot() {
     <form id="kf" novalidate>
       <div class="k-grid">
         <div class="k-field span2"><label>Número de parte <i>*</i></label>
-          <div class="k-parts" id="parts">${src.parts.map((p) => `<button type="button" class="k-part" data-id="${esc(p.format_id)}" aria-pressed="false"><b>${esc(p.part_number)}</b><span>${esc(p.part_name)}</span></button>`).join("")}</div></div>
-        <div class="k-field span2"><label>Servicio de inspección</label><div class="k-chips" data-pick="service_type">${SERVICE_TYPES.map((s) => `<button type="button" class="k-chip" data-v="${esc(s)}" aria-pressed="false">${esc(s)}</button>`).join("")}</div></div>
+          <button type="button" class="k-pick" id="partBtn"><span class="ic">🔍</span><div><b>Seleccionar número de parte</b><span>${src.parts.length} número(s) de parte disponibles</span></div></button></div>
+        <div class="k-field span2"><label>Servicio de inspección</label><div class="k-chips" data-pick="service_type">${services.map((s) => `<button type="button" class="k-chip" data-v="${esc(s)}" aria-pressed="false">${esc(s)}</button>`).join("")}</div></div>
         <div class="k-field"><label>Cantidad</label><input type="number" inputmode="numeric" min="0" name="quantity"></div>
         <div class="k-field"><label>No. de lote</label><input name="lot_number" autocapitalize="characters"></div>
         <div class="k-field"><label>No. de operación</label><input name="operation_no"></div>
@@ -173,7 +256,8 @@ async function boot() {
         <div class="k-field span2"><label>Turno</label><div class="k-chips" data-pick="shift">${["1", "2", "3"].map((s) => `<button type="button" class="k-chip" data-v="${s}" aria-pressed="false">Turno ${s}</button>`).join("")}</div></div>
         <div class="k-field"><label>Tu nombre <i>*</i></label><input name="requester_name" autocomplete="name" required></div>
         <div class="k-field"><label>Tu correo <i>*</i></label><input type="email" inputmode="email" name="requester_email" autocomplete="email" required></div>
-        <div class="k-field span2"><label>Comentarios / indicaciones</label><textarea name="comments"></textarea></div>
+        <div class="k-field span2"><div class="k-lblrow"><label for="kc">Comentarios / indicaciones</label><button type="button" class="k-mini" id="ballBtn">◎ Seleccionar globos</button></div>
+          <div class="k-tags" id="ballTags"></div><textarea id="kc" name="comments"></textarea></div>
       </div>
       <div class="k-msg" id="msg"></div>
       <button class="k-submit" type="submit" id="submitBtn">Enviar solicitud</button>
@@ -181,7 +265,23 @@ async function boot() {
 
   const form = document.getElementById("kf"), msg = document.getElementById("msg"), btn = document.getElementById("submitBtn"), steps = card.querySelectorAll(".k-steps i");
   const progress = () => { const fd = new FormData(form); const n = [!!st.format_id, !!st.service_type || !!fd.get("quantity") || !!fd.get("lot_number"), !!fd.get("requester_name") && !!fd.get("requester_email")]; steps.forEach((s, i) => s.classList.toggle("on", n[i] || i === 0)); };
-  card.querySelector("#parts").addEventListener("click", (e) => { const b = e.target.closest(".k-part"); if (!b) return; st.format_id = b.dataset.id; card.querySelectorAll(".k-part").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); progress(); });
+  const partBtn = card.querySelector("#partBtn"), ballTags = card.querySelector("#ballTags");
+  const paintBalloons = () => { ballTags.innerHTML = st.balloons.length ? `<span style="background:none;padding-left:0">Globos a revisar:</span>${st.balloons.map((b) => `<span>◎ ${esc(b)}</span>`).join("")}` : ""; };
+  partBtn.addEventListener("click", async () => {
+    const p = await pickPart(src.parts, st.format_id); if (!p) return;
+    if (p.format_id !== st.format_id) { st.balloons = []; paintBalloons(); }   // los globos son de cada número de parte
+    st.format_id = p.format_id; partBtn.classList.add("on");
+    partBtn.innerHTML = `<span class="ic">✓</span><div><b>${esc(p.part_number)}</b><span>${esc(p.part_name)}</span></div><span class="ch">Cambiar</span>`;
+    progress();
+  });
+  card.querySelector("#ballBtn").addEventListener("click", async () => {
+    const part = src.parts.find((p) => p.format_id === st.format_id);
+    if (!part) { msg.textContent = "Primero elige el número de parte para ver sus globos."; msg.className = "k-msg error show"; partBtn.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    msg.className = "k-msg";
+    let list; try { list = await src.balloons(part.format_id); } catch (err) { msg.textContent = err.message; msg.className = "k-msg error show"; return; }
+    const picked = await pickBalloons(part, list, st.balloons); if (picked === null) return;
+    const order = list.map((b) => String(b.balloon_no)); st.balloons = picked.sort((a, b) => order.indexOf(a) - order.indexOf(b)); paintBalloons();
+  });
   card.querySelectorAll("[data-pick]").forEach((g) => g.addEventListener("click", (e) => { const b = e.target.closest(".k-chip"); if (!b) return; const k = g.dataset.pick, on = st[k] !== b.dataset.v; st[k] = on ? b.dataset.v : ""; g.querySelectorAll(".k-chip").forEach((x) => x.setAttribute("aria-pressed", String(on && x === b))); progress(); }));
   form.addEventListener("input", progress);
 
@@ -197,7 +297,9 @@ async function boot() {
       shift: st.shift || null, quantity: fd.get("quantity") ? Number(fd.get("quantity")) : null,
       lot_number: fd.get("lot_number") || null, purchase_order: fd.get("purchase_order") || null,
       format_id: part.format_id, part_number: part.part_number, part_name: part.part_name || "",
-      operation_no: fd.get("operation_no") || null, service_type: st.service_type || null, comments: fd.get("comments") || null,
+      operation_no: fd.get("operation_no") || null, service_type: st.service_type || null,
+      // Los globos elegidos van al inicio de los comentarios: Calidad los ve en la solicitud, el registro y el correo
+      comments: [st.balloons.length ? `Globos a revisar: ${st.balloons.join(", ")}` : "", (fd.get("comments") || "").trim()].filter(Boolean).join("\n") || null,
     };
     let folio, rid;
     try { ({ code: folio, id: rid } = await src.submit(payload)); }

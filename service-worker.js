@@ -6,8 +6,8 @@
      completa: los datos siempre vienen de Supabase en vivo).
    - Recibe y muestra las notificaciones push (Parte B).
    ===================================================================== */
-const CACHE = "gq-shell-v2";   // v2: nueva capa de diseño, Yume AI, Kiosko con etiquetas
-const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/assets/icons/icon-192.png", "/assets/icons/icon-512.png"];
+const CACHE = "gq-shell-v3";   // v3: el Kiosko también se instala como app (kiosk.webmanifest)
+const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/kiosk.html", "/kiosk.webmanifest", "/assets/icons/icon-192.png", "/assets/icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
   self.skipWaiting();
@@ -31,7 +31,8 @@ self.addEventListener("fetch", (e) => {
       const copy = res.clone();
       caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
       return res;
-    }).catch(() => caches.match(e.request).then((hit) => hit || caches.match("/index.html")))
+    }).catch(() => caches.match(e.request, { ignoreSearch: url.pathname === "/kiosk.html" })
+      .then((hit) => hit || caches.match(url.pathname.startsWith("/kiosk") ? "/kiosk.html" : "/index.html")))
   );
 });
 

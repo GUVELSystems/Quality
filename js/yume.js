@@ -125,6 +125,41 @@ const STOP = new Set(("de la el los las un una unos unas que quien quienes cual 
 const lev = (a, b) => { const m = a.length, n = b.length; if (Math.abs(m - n) > 2) return 9; const d = Array.from({ length: m + 1 }, (_, i) => [i]); for (let j = 1; j <= n; j++) d[0][j] = j; for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[m][n]; };
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
+/* ------------------------- Tareas que Yume NO hace (y en cambio guía) ------------------------- */
+// Una auditoría, un cierre o una medición valen porque los hace una persona que vio el proceso:
+// Yume nunca los llena por nadie; explica cómo y lleva al lugar exacto.
+const TOPIC_RE = [   // el orden importa: "plan de acciones del 8D" es 8D, "plan de auditoría" es plan
+  ["8d", /\b(8d|4d|ocho disciplinas)\b/],
+  ["inspeccion", /inspeccion|mediciones|\bmedir\b|\bmide(me|la|lo)?\b|\bmidas\b|registro dimensional/],
+  ["notificacion", /notificacion|\bquejas?\b|\bscar\b|al cliente/],
+  ["hallazgo", /hallazgo|accion(es)? correctivas?|no conformidad/],
+  ["plan", /\bplan(es)?\b|\bcalendario\b/],
+  ["auditoria", /auditori|\baudit(a|ar|ame|ala|alo|es)\b|checklist|cuestionario|\blpa\b/],
+];
+const DO_RE = [
+  /\b(realiza|haz|llena|contesta|responde|completa|ejecuta|termina|finaliza|cierra|aprueba|resuelve|captura|mide|inspecciona|audita|firma|envia|registra|verifica|evalua|califica)(me|la|lo|mela|melo)?\b/,
+  /\b(hagas|haces|harias|hicieras|realices|realizas|llenes|llenas|contestes|completes|termines|finalices|cierres|apruebes|resuelvas|captures|midas|ejecutes|firmes|envies|respondas|registres|verifiques|califiques)\b/,
+  /\b(puedes|podrias|pudieras|quiero que|necesito que|me ayudas a)\b.*\b(hacer|realizar|llenar|contestar|completar|terminar|finalizar|cerrar|capturar|medir|ejecutar|firmar|enviar|responder|resolver|aprobar|verificar|registrar|calificar)(la|lo|me|mela|melo)?\b/,
+  /\bpor mi\b/,
+];
+const HOW_RE = /\b(como|pasos|guia|guiame|ensename|explicame|ayudame|ayuda con|que hago|que debo|que tengo que|tips|consejos|recomendaciones|por donde empiezo)\b/;
+const PRONOUN_RE = /\b(hacerla|hacerlo|la hago|lo hago|hacer eso|se hace|llenarla|llenarlo|la lleno|lo lleno|realizarla|realizarlo|la realizo|lo realizo|empiezo|empezar|iniciarla|la inicio|cerrarlo|lo cierro|contestarla|la contesto)\b/;
+const CANT = {
+  auditoria: "una auditoría la realiza una persona en piso, viendo el proceso y juntando evidencia real. Si yo contestara el checklist, el resultado no valdría (ni para ti ni para el cliente).",
+  plan: "no creo ni modifico planes de auditoría; eso lo hace un Manager o Administrador desde el portal.",
+  hallazgo: "cerrar un hallazgo requiere acciones reales con su evidencia, y además lo verifica un Administrador. No registro, cierro ni apruebo nada en nombre de nadie.",
+  "8d": "un 8D lo arma el equipo con los datos del problema; yo no estuve ahí 😅 y no lleno disciplinas por nadie.",
+  inspeccion: "no puedo medir piezas ni capturar resultados; las mediciones las registra quien inspecciona, con su equipo de medición.",
+  notificacion: "no respondo a clientes ni registro acciones en tu nombre.",
+};
+const AUDIT_TIPS = {
+  LPA: "<b>LPA</b>: es corta y en el momento. Verifica que lo que dice el estándar se esté haciendo <i>ahora</i> en la estación (no cómo debería ser). Pregunta al operador y observa.",
+  Producto: "<b>Producto</b>: toma la pieza y compárala contra el dibujo y la especificación; anota valor medido y equipo en las dimensiones.",
+  Proceso: "<b>Proceso</b>: revisa parámetros contra la hoja de proceso, instrucciones de trabajo a la vista, registros llenos y equipos calibrados.",
+  Sistema: "<b>Sistema</b>: pide la evidencia documental de cada requisito (procedimientos, registros, indicadores) y entrevista a los responsables.",
+  internas: "<b>Interna</b>: audita por cláusula de la norma; cada no conformidad queda como hallazgo IF- con flujo 8D/4D.",
+};
+
 /* ------------------------- Yume ------------------------- */
 export const Yume = {
   el: null, started: false, ctx: { rec: null },
@@ -195,6 +230,66 @@ export const Yume = {
     this.el.hidden = !show; if (show) setTimeout(() => this.el.querySelector("input").focus(), 60);
     Eyes.queue();
   },
+  /** ¿Me piden HACER una tarea (no puedo) o CÓMO hacerla (guía)? Sigue el tema de la conversación ("¿y cómo puedo hacerla?") */
+  taskIntent(nq) {
+    if (/^(quien|quienes|cuando|cuantos?|cuantas|cuales?|donde|que|a quien|por que)\b/.test(nq) && !HOW_RE.test(nq)) return null;   // preguntas de datos: las contesta el resto
+    const topic = (TOPIC_RE.find(([, re]) => re.test(nq)) || [])[0];
+    const how = HOW_RE.test(nq), doIt = !how && DO_RE.some((re) => re.test(nq));
+    if (topic && doIt) return { mode: "do", topic };
+    if (topic && how) return { mode: "how", topic };
+    if (!topic && (how || doIt) && PRONOUN_RE.test(nq)) return this.ctx.topic ? { mode: doIt ? "do" : "how", topic: this.ctx.topic } : { ask: true };
+    return null;
+  },
+
+  /** Guía paso a paso con los datos reales del usuario (lo que tiene asignado) y enlaces al lugar exacto */
+  guide(topic, nq, link) {
+    const role = roleLabel(me().role), uid = me().id, recs = C.records();
+    const rec = (id) => recs.find((r) => r.id === id);
+    const named = this.find(nq).recs;   // si mencionó un folio, la guía es sobre ese
+    const lock = (txt) => `<br>🔒 Con tu rol (${esc(role)}) ${txt}`;
+    const go = (route, label) => (route && canGo(route) ? `<br><a data-go="${esc(route)}">${label}</a>` : "");
+
+    if (topic === "auditoria") {
+      if (db.can.viewerOnly) return { html: `Las auditorías las ejecuta la persona asignada.${lock("no ejecutas auditorías; un Administrador puede cambiar tu rol.")}`, chips: ["¿Qué es LPA?"] };
+      const mine = visibleA().filter((a) => a.assigned_to === uid && ["programada", "en_proceso", "vencida"].includes(auditStatus(a))).sort((a, b) => String(a.scheduled_date).localeCompare(String(b.scheduled_date)));
+      const target = named.find((r) => r.k === "auditoría") || (mine[0] && rec(mine[0].id));
+      const plan = target && db.get("audit_plans", target.raw.plan_id), type = target && (auditWs(target.raw) === "internas" ? "internas" : plan?.audit_type);
+      const tip = AUDIT_TIPS[type] || "";
+      const steps = `<b>Cómo hacer tu auditoría</b><br>1. Ábrela desde <b>Pendientes</b> o en <b>Auditorías → Auditorías</b> (filtro «Mías»).<br>2. Ve a piso: la ficha te dice parte, línea, proceso y turno.<br>3. Responde cada pregunta <b>Cumple / No cumple / N/A</b>. En <b>No cumple</b> el comentario es obligatorio; agrega foto o evidencia. En dimensiones captura el valor medido.<br>4. Usa <b>Guardar avance</b> si te interrumpen.<br>5. Al terminar, <b>Finalizar auditoría</b>: se calcula el resultado y cada No cumple genera su hallazgo.`;
+      const list = mine.length ? `<br><br>Tienes <b>${mine.length}</b> por hacer: ${mine.slice(0, 3).map((a) => { const r = rec(a.id); return r ? `${link(r)} <small>(${fmtDate(a.scheduled_date)}${auditStatus(a) === "vencida" ? " · <b>vencida</b>" : ""})</small>` : ""; }).filter(Boolean).join(", ")}${mine.length > 3 ? "…" : ""}` : `<br><br>Ahora no tienes auditorías asignadas pendientes 🎉`;
+      const focus = target && !mine.some((a) => a.id === target.id) ? `<br><br>Sobre ${link(target)}: está <b>${esc(String(auditStatus(target.raw)).replace("_", " "))}</b>${target.raw.assigned_to !== uid ? ` y la tiene asignada <b>${esc(person(target.raw.assigned_to))}</b>` : ""}.` : "";
+      return { html: steps + (tip ? `<br><br>💡 ${tip}` : "") + list + focus, chips: [target ? `Abre el ${target.code}` : "Pendientes", "¿Qué evidencia pongo?", "¿Qué pasa si algo no cumple?"], rec: target };
+    }
+
+    if (topic === "plan") {
+      const txt = C.howto[0][1];
+      return { html: txt + (db.can.manage ? go("auditorias/planes", "Ir a Planes") : lock("no creas planes; lo hace un Manager o Administrador.")), chips: ["¿Cómo hago mi auditoría?"] };
+    }
+
+    if (topic === "hallazgo" || topic === "8d") {
+      if (db.can.viewerOnly) return { html: `Los hallazgos los trabaja su responsable.${lock("solo ves cifras en el Dashboard.")}`, chips: ["Dame un resumen"] };
+      const open = visibleF().filter((f) => f.owner_id === uid && f.status !== "cerrado" && (topic === "8d" ? isEightD(f) : true));
+      const target = named.find((r) => r.k === "hallazgo") || (open[0] && rec(open[0].id));
+      const eight = topic === "8d" || (target && isEightD(target.raw));
+      const steps = eight
+        ? `<b>Cómo trabajar un 8D</b> (en internas, folio IF-)<br><b>D1</b> Arma el equipo · <b>D2</b> Describe el problema con datos (qué, dónde, cuándo, cuántos) · <b>D3</b> Contención inmediata · <b>D4</b> Causa raíz (Ishikawa 6M, 5 porqués) · <b>D5</b> Acciones correctivas · <b>D6</b> Implementa y comprueba que funcionan · <b>D7</b> Evita que se repita (AMEF, plan de control, instrucciones) · <b>D8</b> Cierre y reconocimiento al equipo.<br>El <b>4D</b> es la versión corta. Cada etapa se envía desde la ficha y la plantilla está en Configuración → CAPA Files. Un Administrador verifica al final.`
+        : `<b>Cómo cerrar un hallazgo</b><br>1. <b>Acéptalo</b> (o trasládalo si no te corresponde).<br>2. Registra tus <b>acciones</b>: qué harás, responsable y fecha.<br>3. Al completar cada acción, adjunta la <b>evidencia</b> (foto, registro, documento) y ciérrala.<br>4. Con todas cerradas pasa a <b>Verificación</b>: un Administrador lo acepta (se cierra) o lo rechaza (vuelve a acciones).`;
+      const list = open.length ? `<br><br>Tienes <b>${open.length}</b> a tu cargo: ${open.slice(0, 3).map((f) => { const r = rec(f.id); return r ? `${link(r)} <small>(${esc(r.status)})</small>` : ""; }).filter(Boolean).join(", ")}${open.length > 3 ? "…" : ""}` : "<br><br>No tienes hallazgos abiertos a tu cargo 🎉";
+      return { html: steps + list, chips: [target ? `¿Qué sigue con el ${target.code}?` : "Pendientes", "¿Qué evidencia pongo?", eight ? "¿Qué es Ishikawa?" : "¿Quién lo verifica?"], rec: target };
+    }
+
+    if (topic === "inspeccion") {
+      if (!db.can.qualityControl) return { html: `Las inspecciones dimensionales las hace Quality Control.${lock("no entras a Quality Control.")}`, chips: ["¿Qué permisos tengo?"] };
+      const pend = db.rows("inspection_requests").filter((r) => r.status === "pendiente");
+      return { html: `<b>Cómo atender una inspección</b><br>1. En <b>Inspecciones → Solicitudes</b> pulsa <b>Atender</b>.<br>2. Captura la <b>temperatura</b> y la <b>humedad</b> con las que mides.<br>3. Mide cada característica con el <b>equipo de medición</b> que indica el formato: valor en las variables, OK / NO OK en los atributos.<br>4. <b>Guardar</b> si vas a medio camino.<br>5. <b>Confirmar y enviar</b>: se genera el PDF (con el dibujo) y se manda a quien la pidió.${pend.length ? `<br><br>Hay <b>${pend.length}</b> solicitud${pend.length === 1 ? "" : "es"} pendiente${pend.length === 1 ? "" : "s"}: ${pend.slice(0, 3).map((r) => `${esc(r.code)}${r.part_number ? " · " + esc(r.part_number) : ""}`).join(", ")}` : "<br><br>No hay solicitudes pendientes 🎉"}${go("inspecciones", "Ir a Inspecciones")}`, chips: ["¿Qué solicitudes de inspección hay?"] };
+    }
+
+    // notificacion
+    if (db.can.viewerOnly) return { html: `Las notificaciones de cliente las atiende su responsable.${lock("solo ves el Dashboard.")}`, chips: ["Dame un resumen"] };
+    const mineN = visibleN().filter((n) => n.owner_id === uid && db.get("findings", n.finding_id)?.status !== "cerrado");
+    return { html: `<b>Cómo atender una notificación de cliente</b><br>1. Ábrela en <b>Issues → Notificaciones</b> y revisa qué pide el cliente y la <b>fecha de respuesta</b>.<br>2. Asegura la <b>contención</b> (material sospechoso en planta, tránsito y cliente).<br>3. Trabaja el <b>hallazgo</b> que genera: causa raíz, acciones y evidencia.<br>4. La respuesta formal al cliente la da el responsable con esa evidencia.${mineN.length ? `<br><br>Tienes <b>${mineN.length}</b> abierta${mineN.length === 1 ? "" : "s"}: ${mineN.slice(0, 3).map((n) => { const r = rec(n.id); return r ? link(r) : ""; }).filter(Boolean).join(", ")}` : ""}${go("issues/notificaciones", "Ir a Notificaciones")}`, chips: ["¿Qué es SCAR?", "¿Cómo cierro un hallazgo?"] };
+  },
+
   find(nq) {
     const recs = C.records();
     const m = nq.match(/\b(hal|if|aud|ncl|acc|plan)[- ]?(?:(20\d\d)[- ]?)?0*(\d{1,4})\b/);
@@ -227,9 +322,21 @@ export const Yume = {
     if (has(/quien eres|como te llamas|tu nombre|que eres/)) return R("Soy <b>Yume AI</b>, la asistente de GUVEL Quality. Conozco tus auditorías, hallazgos, notificaciones de cliente y pendientes, y quién puede hacer qué. Funciono aquí mismo, con los datos de este portal.", ["¿Qué puedes hacer?"]);
     if (has(/chiste|algo gracioso/)) return R("¿Por qué el auditor LPA nunca se pierde? Porque siempre va por capas 😅");
     if (has(/que hora|que dia es|que fecha/)) return R("Hoy es " + new Date().toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + ".");
+
+    /* 1b · "Hazlo por mí" (no puedo) y "¿cómo lo hago?" (te guío) */
+    const task = this.taskIntent(nq);
+    if (task) {
+      if (task.ask) return R("Claro, te guío 🐾 ¿Con qué quieres ayuda?", ["¿Cómo hago mi auditoría?", "¿Cómo cierro un hallazgo?", "¿Cómo hago un 8D?", "¿Cómo atiendo una inspección?"]);
+      this.ctx.topic = task.topic;
+      const g = this.guide(task.topic, nq, link);
+      const head = task.mode === "do" ? `${pick(["Eso no lo puedo hacer yo 🐾", "Ahí no puedo hacerlo por ti 🙈", "Uy, eso no está en mis manos (literal, no tengo 🐾)"])}: ${CANT[task.topic]}<br>Lo que sí puedo es <b>guiarte</b> para que lo hagas rápido y bien:<br>` : "";
+      return R(head + g.html, g.chips, g.rec);
+    }
+    if (has(/evidencia/) && has(/\b(que|como|cual|cuales|pongo|subo|adjunto|sirve|vale|necesito|tipo)\b/)) return R("Buena evidencia es la que otra persona puede revisar sin haber estado ahí:<br>• <b>Foto</b> de lo que viste (la pieza, la estación, la etiqueta, el registro), con el problema a la vista<br>• <b>Documento o registro</b>: hoja de proceso, instrucción de trabajo, check de arranque, registro de inspección<br>• <b>Dato</b>: el valor medido y con qué equipo<br>Y en cada <b>No cumple</b> escribe qué encontraste: el comentario es obligatorio aunque adjuntes foto.", ["¿Qué pasa si algo no cumple?", "¿Cómo hago mi auditoría?"]);
+    if (has(/no cumple|no ok|fuera de tolerancia/) && has(/que pasa|que sucede|que hago|genera|se crea|despues/)) return R("Al <b>Finalizar auditoría</b>, cada punto en <b>No cumple</b> (o NO OK / fuera de tolerancia) genera su <b>hallazgo</b> automáticamente, con su responsable y su plazo en días hábiles según la clasificación. Ese hallazgo sigue su flujo: aceptar, acciones con evidencia y verificación por un Administrador.<br>Antes de finalizar puedes <b>Guardar avance</b> las veces que quieras; después de finalizar ya no se editan las respuestas.", ["¿Cómo cierro un hallazgo?", "¿Qué evidencia pongo?"]);
     if (has(/que puedes|ayuda|para que sirves|que sabes/)) return db.can.viewerOnly
       ? R(`Con tu rol (${role}) puedo darte un <b>resumen</b> de la planta, explicarte <b>términos</b> (LPA, 8D, SCAR…) y decirte qué <b>permisos</b> tienes.`, ["Dame un resumen", "¿Qué permisos tengo?"])
-      : R("Puedo ayudarte con:<br>• <b>Un folio</b>: estado, responsable, plazo y qué sigue; con un <b>AUD-</b> te doy parte, producto, línea, proceso y turno<br>• <b>Reportes interactivos</b> (para presentar o guardar en PDF): cumplimiento semanal, por auditor, hallazgos y por parte/línea<br>• Tus <b>pendientes</b> (los mismos de tu bandeja) y un <b>resumen</b><br>• <b>Cifras</b>: hallazgos abiertos, vencidos, en verificación; auditorías vencidas<br>• <b>Cómo hacer</b> algo: crear un plan, ejecutar una auditoría, cerrar un hallazgo<br>• <b>Permisos</b> por rol y <b>llevarte</b> a cualquier módulo", ["Cumplimiento semanal", "Pendientes", "¿Cómo creo un plan?"]);
+      : R("Puedo ayudarte con:<br>• <b>Un folio</b>: estado, responsable, plazo y qué sigue; con un <b>AUD-</b> te doy parte, producto, línea, proceso y turno<br>• <b>Reportes interactivos</b> (para presentar o guardar en PDF): cumplimiento semanal, por auditor, hallazgos y por parte/línea<br>• Tus <b>pendientes</b> (los mismos de tu bandeja) y un <b>resumen</b><br>• <b>Cifras</b>: hallazgos abiertos, vencidos, en verificación; auditorías vencidas<br>• <b>Cómo hacer</b> algo: crear un plan, ejecutar una auditoría, cerrar un hallazgo<br>• <b>Permisos</b> por rol y <b>llevarte</b> a cualquier módulo<br><small>Lo que no hago: ejecutar auditorías, cerrar o aprobar hallazgos, llenar 8D, medir piezas ni responder a clientes. Eso lo hace una persona con evidencia real, pero te guío paso a paso.</small>", ["Cumplimiento semanal", "Pendientes", "¿Cómo hago mi auditoría?"]);
     const g = nq.match(/(?:que es|que significa|que quiere decir)\s+(?:un |una |el |la )?([a-z0-9]+)/);
     if (g && C.glossary[g[1]]) return R(`<b>${esc(g[1].toUpperCase())}</b>: ${esc(C.glossary[g[1]])}`);
     const how = C.howto.find(([re]) => re.test(nq));
@@ -344,7 +451,8 @@ export const Yume = {
 
   about(r, nq, { has, link, R }) {
     const f = r.k === "hallazgo" ? r.raw : null;
-    const next = [`¿Quién lo verifica?`, `¿Qué sigue con el ${r.code}?`];
+    this.ctx.topic = r.k === "auditoría" ? "auditoria" : r.k === "notificación" ? "notificacion" : f && isEightD(f) ? "8d" : "hallazgo";   // para "¿y cómo lo hago?"
+    const next =[`¿Quién lo verifica?`, `¿Qué sigue con el ${r.code}?`];
     if (has(/abre|abrir|ficha|muestra|ver el|ver la/)) return R(`Abriendo ${link(r)} 📄`, [], r, () => C.go(r.href));
     if (r.k === "auditoría" && !has(/responsable|quien lo/)) return R(this.auditCard(r, link), [`Abre el ${r.code}`, "Reporte por parte y línea"], r);
     if (f && has(/verifica|cierra|valida|aprueba/)) { const admins = db.rows("profiles").filter((p) => p.role === "admin" && p.active && p.company_id === me().company_id).map((p) => `<b>${esc(p.full_name)}</b>`); return R(`${admins.join(", ") || "Un Administrador"} (Administrador) verifica y cierra ${link(r)}.${db.can.admin ? " O sea, tú 😉" : ""}`, [`¿Qué sigue con el ${r.code}?`], r); }

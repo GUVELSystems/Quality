@@ -6,6 +6,13 @@
 <meta name="theme-color" content="#0f1b2d">
 <title>Kiosko de solicitudes · GUVEL Quality</title>
 <link rel="icon" href="assets/icons/icon-192.png">
+<!-- Instalable como app (PWA) propia del Kiosko: ícono en la tableta, sin barra del navegador -->
+<link rel="manifest" href="kiosk.webmanifest">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="GUVEL Kiosko">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
@@ -86,6 +93,14 @@
   .k-dlg-f button.pri { background: #0F1B2D; color: #fff; }
   .k-none { text-align: center; color: var(--text-2); padding: 24px 8px; }
   .k-foot { margin-top: 18px; font-size: 13px; color: var(--text-3); text-align: center; }
+  /* Botón "Instalar app" (solo en el navegador; ya instalada no aparece) */
+  .k-install { position: fixed; top: max(14px, env(safe-area-inset-top)); right: 72px; height: 48px; padding: 0 16px 0 12px; border: 0; border-radius: 99px; background: var(--ink); color: var(--bg); box-shadow: 0 4px 14px rgba(15,27,45,.18); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+  .k-install[hidden] { display: none; }
+  .k-install svg { width: 20px; height: 20px; }
+  .k-steps-ios { display: grid; gap: 10px; padding: 0 20px 8px; } .k-steps-ios div { padding: 12px 14px; border-radius: 14px; background: var(--surface-2); font-size: 15px; }
+  /* Ya instalada: se ve como app (sin rebote ni selección accidental al tocar) */
+  @media (display-mode: standalone) { html, body { overscroll-behavior: none; } body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; } input, textarea { -webkit-user-select: text; user-select: text; } }
+  @media (max-width: 560px) { .k-install span { display: none; } .k-install { padding: 0 12px; } }
   @media (max-width: 560px) { .k-grid { grid-template-columns: 1fr; } .k-card { padding: 22px 18px; border-radius: 22px; } .k-card h1 { font-size: 22px; } }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
@@ -95,6 +110,7 @@
   <div class="k-card" id="card"><div class="k-empty">Cargando…</div></div>
   <div class="k-foot" id="foot"></div>
   <button class="k-gear" id="gear" type="button" title="Etiquetas e impresora" aria-label="Configuración de etiquetas e impresora">⚙</button>
+  <button class="k-install" id="install" type="button" hidden title="Instalar el Kiosko como app en este equipo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span>Instalar app</span></button>
 
 <script type="module">
 import { CONFIG, isDemo } from "./js/config.js";
@@ -104,6 +120,30 @@ import { pieceLink } from "./js/label/link.js";
 
 let labels = loadSettings();   // diseño e impresora de ESTE equipo
 document.getElementById("gear").addEventListener("click", async () => { if (await askPin(labels)) openLabelSettings(labels, (s) => { labels = s; if (document.getElementById("kf")) boot(); }); });   // al guardar, el formulario toma los servicios nuevos
+
+/* ---- Instalar como app (PWA) ----
+   Android/Chrome/Edge: instalador nativo. iPhone/iPad: no hay instalador, se muestran los 2 pasos de Safari.
+   Ya instalada (se abre desde su ícono) el botón no aparece. */
+const isStandalone = () => matchMedia("(display-mode: standalone)").matches || matchMedia("(display-mode: fullscreen)").matches || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const installBtn = document.getElementById("install");
+let installPrompt = null;
+const paintInstall = () => { installBtn.hidden = isStandalone() || !(installPrompt || isIOS()); };
+if (!isDemo && /^https?:$/.test(location.protocol) && "serviceWorker" in navigator) navigator.serviceWorker.register("/service-worker.js").catch(() => {});
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; paintInstall(); });
+window.addEventListener("appinstalled", () => { installPrompt = null; paintInstall(); });
+installBtn.addEventListener("click", async () => {
+  if (installPrompt) { const p = installPrompt; installPrompt = null; p.prompt(); try { await p.userChoice; } catch {} paintInstall(); return; }
+  const ov = document.createElement("div"); ov.className = "k-ov";
+  ov.innerHTML = `<div class="k-dlg" role="dialog" aria-modal="true" aria-label="Instalar app"><div class="k-dlg-h"><h2>Instalar el Kiosko</h2><button class="k-x" type="button" aria-label="Cerrar">✕</button></div>
+    <div class="k-steps-ios"><div><b>1.</b> En Safari, toca el botón <b>Compartir</b> (el cuadro con la flecha hacia arriba).</div><div><b>2.</b> Elige <b>«Agregar a inicio»</b> y confirma.</div>
+    <small style="color:var(--text-2)">Queda un ícono «GUVEL Kiosko» que abre a pantalla completa, sin barra del navegador.</small></div>
+    <div class="k-dlg-f"><button class="pri" type="button">Entendido</button></div></div>`;
+  const close = () => ov.remove();
+  ov.addEventListener("click", (e) => { if (e.target === ov || e.target.closest(".k-x, .pri")) close(); });
+  document.body.appendChild(ov);
+});
+paintInstall();
 
 const card = document.getElementById("card");
 const foot = document.getElementById("foot");

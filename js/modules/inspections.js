@@ -113,7 +113,14 @@ function renderFormatoDetail(root, id) {
   const items = itemsOf(f.id);
   setHead({ eyebrow: `Formatos · ${esc(f.code)}`, title: f.part_number, subtitle: f.part_name,
     actions: `<a class="btn" href="#/inspecciones/formatos">${icon("chevL")} Formatos</a>${editable ? `<button class="btn" data-action="insp-fmt-edit" data-id="${f.id}">${icon("edit")} Editar</button>` : ""}` });
-  root.innerHTML = `<div class="stack">
+  // Solicitudes pendientes esperando este formato (típicamente un número de parte nuevo del Kiosko)
+  const waiting = db.rows("inspection_requests").filter((q) => q.status === "pendiente" && q.format_id === f.id);
+  const waitNote = waiting.length ? `<div class="note" style="border-left:4px solid var(--warn, #E8A23B)">
+      ${waiting.map((q) => `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b>${esc(q.code)}</b> espera este formato · ${esc(q.requester_name || "")}${q.comments ? `<div class="muted" style="white-space:pre-line;font-size:13px">${esc(q.comments)}</div>` : ""}</div>
+        <button class="btn sm primary" data-action="insp-req-attend" data-id="${q.id}" ${items.length ? "" : `disabled title="Primero agrega y guarda las características"`}>${icon("check2")} Atender solicitud</button></div>`).join("")}
+      ${items.length ? "" : `<div class="muted" style="margin-top:6px;font-size:13px">Agrega las características (balloons), adjunta el dibujo y pulsa <b>Guardar características</b>; luego atiende la solicitud.</div>`}
+    </div>` : "";
+  root.innerHTML = `<div class="stack">${waitNote}
     <div class="panel" style="padding:16px">
       <div class="form-grid">
         <div class="field"><span>Número de parte</span><div class="done-text mono">${esc(f.part_number)}</div></div>
@@ -142,7 +149,10 @@ function renderFormatoDetail(root, id) {
 
 /* ============================ SOLICITUDES ============================ */
 const activeFormats = () => formatRows().filter((f) => f.active !== false);
-const pendingRequests = () => db.rows("inspection_requests").filter((r) => r.status === "pendiente").sort((a, b) => (a.created_at || "").localeCompare(b.created_at || ""));
+/** Solicitud de un número de parte nuevo (desde el Kiosko) que todavía no tiene formato */
+const needsFormat = (r) => !r.format_id || !db.get("inspection_formats", r.format_id);
+const normPN = (s) => String(s || "").toUpperCase().replace(/\s+/g, "");
+const pendingRequests = () =>db.rows("inspection_requests").filter((r) => r.status === "pendiente").sort((a, b) => (a.created_at || "").localeCompare(b.created_at || ""));
 
 function newRequestForm() {
   const opts = activeFormats().map((f) => [f.id, `${f.part_number} · ${f.part_name}`]);
@@ -175,7 +185,7 @@ function renderSolicitudes(root) {
   root.innerHTML = `<div class="panel">
     <div class="toolbar"><span class="count">${list.length} solicitud(es) pendiente(s)</span><button class="btn primary" data-action="insp-req-new">${icon("plus")} Nueva solicitud</button></div>
     ${list.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Folio</th><th>Solicitante</th><th>Número de parte</th><th>Lote</th><th>Cantidad</th><th>Servicio</th><th>Recibida</th><th></th></tr></thead><tbody>
-      ${list.map((r) => `<tr><td class="code">${esc(r.code)}</td><td>${esc(r.requester_name)}<span class="sub">${esc(r.requester_email)}</span></td><td class="mono">${esc(r.part_number)}<span class="sub">${esc(r.part_name)}</span></td><td>${esc(r.lot_number || "—")}</td><td>${r.quantity ?? "—"}</td><td>${esc(r.service_type || "—")}</td><td>${fmtDateTime(r.created_at)}</td><td><button class="btn sm primary" data-action="insp-req-attend" data-id="${r.id}">${icon("check2")} Atender</button></td></tr>`).join("")}
+      ${list.map((r) => { const nw = needsFormat(r); return `<tr><td class="code">${esc(r.code)}</td><td>${esc(r.requester_name)}<span class="sub">${esc(r.requester_email)}</span></td><td class="mono">${esc(r.part_number)}${nw ? ` <span class="badge" data-tone="warn">Nuevo N/P</span>` : ""}<span class="sub">${nw ? "Sin formato · se crea al atender" : esc(r.part_name)}</span></td><td>${esc(r.lot_number || "—")}</td><td>${r.quantity ?? "—"}</td><td>${esc(r.service_type || "—")}</td><td>${fmtDateTime(r.created_at)}</td><td><button class="btn sm primary" data-action="insp-req-attend" data-id="${r.id}">${icon("check2")} Atender</button></td></tr>`; }).join("")}
       </tbody></table></div>` : empty("Sin solicitudes pendientes", "Las solicitudes nuevas del Kiosk o capturadas aquí aparecerán en esta lista.", "inspection")}
   </div>`;
 }
@@ -539,8 +549,48 @@ on("insf-save", async (el) => {
 
 on("insp-req-new", () => newRequestForm());
 /** Atender: primero se registran las condiciones ambientales del área de medición */
+/** Número de parte nuevo: 1) confirmar sus datos, 2) se crea el formato y se liga la solicitud, 3) se completa el formato */
+function confirmNewPart(r) {
+  if (!db.can.qcManage) { toast("Solo un Supervisor, Manager o Administrador puede crear el formato de un número de parte nuevo.", "danger"); return; }
+  const asked = r.comments ? `<div style="margin-top:6px;white-space:pre-line"><b>Lo que pidió:</b> ${esc(r.comments)}</div>` : "";
+  openForm({
+    eyebrow: `${r.code} · Número de parte nuevo`, title: "Confirmar número de parte", submitLabel: "Confirmar y crear formato",
+    intro: `<div class="note" style="margin-bottom:14px">Esta solicitud llegó del Kiosko con un número de parte que <b>no tiene formato</b>. Confirma o corrige sus datos; después se crea el formato para que agregues sus características y el dibujo, y luego lo atiendes.<div style="margin-top:6px">Solicitó: <b>${esc(r.requester_name || "—")}</b>${r.requester_email ? ` · ${esc(r.requester_email)}` : ""}</div>${asked}</div>`,
+    fields: [
+      { name: "part_number", label: "Número de parte", required: true },
+      { name: "part_name", label: "Nombre de la parte", required: true },
+      { name: "revision", label: "Revisión / Level" },
+      { name: "description", label: "Descripción", type: "textarea", span2: true },
+    ],
+    values: { part_number: r.part_number || "", part_name: r.part_name || "", revision: "", description: "" },
+    onSubmit: async (v) => {
+      const pn = (v.part_number || "").trim(), name = (v.part_name || "").trim();
+      if (!pn || !name) { toast("Número y nombre de la parte son obligatorios.", "danger"); return false; }
+      // Si mientras tanto alguien ya creó el formato de ese número (y revisión), se usa ese en lugar de duplicarlo
+      const same = formatRows().find((f) => normPN(f.part_number) === normPN(pn) && normPN(f.revision) === normPN(v.revision));
+      let fmt = same;
+      if (same) {
+        if (!(await confirmDialog({ title: "Ese formato ya existe", message: `${same.code} ya es el formato de ${same.part_number}${same.revision ? " rev. " + same.revision : ""}. ¿Ligar la solicitud a ese formato en lugar de crear otro?`, confirmLabel: "Usar el existente" }))) return false;
+        if (same.active === false) await db.update("inspection_formats", same.id, { active: true });
+      } else {
+        fmt = await db.insert("inspection_formats", { part_number: pn, part_name: name, revision: (v.revision || "").trim() || null, description: (v.description || "").trim() || null, active: true });
+      }
+      await db.update("inspection_requests", r.id, { format_id: fmt.id, part_number: fmt.part_number, part_name: fmt.part_name });
+      toast(same ? `Solicitud ligada al formato ${fmt.code}` : `Formato ${fmt.code} creado · agrega las características y el dibujo`, "ok");
+      navigate(`inspecciones/formato/${fmt.id}`);
+    },
+  });
+}
+
 on("insp-req-attend", (el) => {
   const r = db.get("inspection_requests", el.dataset.id);
+  if (needsFormat(r)) return confirmNewPart(r);
+  // El formato existe pero está vacío (p. ej. recién creado para un número de parte nuevo): primero se completa
+  if (!itemsOf(r.format_id).length) {
+    const f = db.get("inspection_formats", r.format_id);
+    toast(`El formato ${f.code} todavía no tiene características. Agrégalas y guarda; después atiende la solicitud.`, "warn");
+    return navigate(`inspecciones/formato/${f.id}`);
+  }
   openForm({
     eyebrow: `${r.code} · ${r.part_number}`, title: "Condiciones de medición", submitLabel: "Atender solicitud",
     intro: `<div class="note" style="margin-bottom:14px">Registra la temperatura y la humedad del área donde se hará la medición. Quedan en el registro, en el PDF y en el Excel.</div>`,

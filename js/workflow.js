@@ -73,7 +73,9 @@ export function resolveOwner(areaId, level) {
 export const isOwner = (f) => !!f && f.owner_id === db.state.profile.id;
 /** Avanzar el hallazgo (aceptar, trasladar, registrar acción): su responsable o un administrador */
 export const canAct = (f) => db.can.write && (isOwner(f) || db.can.admin);
-export const canTransfer = (f) => canAct(f) && f.status === "abierto" && !(f.transfer_count > 0);
+/** Trasladar: mientras el hallazgo espera ser aceptado. En el flujo simple está "abierto"; en 8D/4D esa etapa es "solicitud"
+ *  (antes solo se revisaba "abierto" y el botón nunca aparecía en 8D/4D). */
+export const canTransfer = (f) => canAct(f) && ["abierto", "solicitud"].includes(f.status) && !(f.transfer_count > 0);
 export const canVerify = (f) => db.can.admin && f.status === "verificacion";
 
 /* -------------------------------- Milestones ----------------------------- */

@@ -111,8 +111,9 @@ function showLogin(error = "", info = "") {
     e.preventDefault();
     const f = e.target, btn = f.querySelector("button[type=submit]");
     btn.disabled = true;
+    showBusy("Iniciando sesión");
     try { await db.signIn(f.email?.value.trim(), f.password?.value, f.remember ? f.remember.checked : true); await start(); }
-    catch (ex) { showLogin(ex.message); }
+    catch (ex) { hideBusy(); showLogin(ex.message); }
   });
   document.getElementById("forgot")?.addEventListener("click", () => showForgot(document.querySelector("[name=email]")?.value));
 }
@@ -266,7 +267,7 @@ document.addEventListener("click", (e) => { if (!e.target.closest(".search")) { 
 /* ------------------------------ Acciones ----------------------------- */
 on("logout", async () => { await db.signOut(); location.hash = ""; showLogin(); });
 on("lang-toggle", () => i18n.setLang(i18n.state.lang === "en" ? "es" : "en"));
-on("reload", async () => { await db.loadAll(); await renderRoute(false); toast("Datos actualizados", "ok"); });
+on("reload", async () => { showBusy("Actualizando datos"); try { await db.loadAll(); await renderRoute(false); toast("Datos actualizados", "ok"); } finally { hideBusy(); } });
 on("reset-demo", async () => {
   if (await confirmDialog({ title: "Restablecer demo", message: "Se borrarán los cambios y volverán los datos de ejemplo.", confirmLabel: "Restablecer", danger: true })) {
     db.resetDemo(); await db.loadAll(); await renderRoute(false); toast("Datos de ejemplo restaurados", "ok");
@@ -321,9 +322,11 @@ function wireIdleLogout() {
 
 async function start() {
   try {
+    if (!document.querySelector(".gq-boot")) showBusy("Cargando tus datos"); else setBusyText("Cargando tus datos");
     await db.loadAll();
-    if (!(await checkPortalMatchesAccount())) return;
-    shell();
+    setBusyText("Preparando tu panel");
+    if (!(await checkPortalMatchesAccount())) { hideBusy(); return; }
+    shell(); hideBusy();
     if (!hashListener) { window.addEventListener("hashchange", () => appShown && renderRoute()); hashListener = true; }
     await renderRoute();
     updateBell(); showReminder();
@@ -331,6 +334,7 @@ async function start() {
     if (!db.state.demo) setInterval(async () => { if (document.hidden) return; try { await db.reload("notifications"); updateBell(); } catch { /* sin conexión */ } }, 60000);
   } catch (e) {
     console.error(e);
+    hideBusy();
     await db.signOut().catch(() => {});
     showLogin(e.message);
   }
@@ -340,7 +344,7 @@ registerServiceWorker();
 initInstallButton(() => { const b = document.getElementById("pwaInstallBtn"); if (b) b.classList.toggle("hidden", !canShowInstallButton()); });
 
 (async function boot() {
-  app.innerHTML = `<div class="loading"><img src="assets/guvel-logo.png" alt="Cargando"></div>`;
+  app.innerHTML = bootHTML("Iniciando GUVEL Quality");
   try {
     const signed = await db.init();
     db.onAuthEvent((ev) => {
@@ -358,6 +362,7 @@ initInstallButton(() => { const b = document.getElementById("pwaInstallBtn"); if
   }
 })();
 
+import { bootHTML, showBusy, hideBusy, setBusyText } from "./busy.js";
 // Capa de diseño (barra superior, ajustes, cursor neón) y Yume AI
 import "./sage.js";
 import "./yume.js";

@@ -38,7 +38,7 @@ export function defaultElements() {
 export function defaultSettings() {
   return {
     size: { w: 40, h: 30, dpi: 203, gap: 2 },
-    printer: { mode: "system", lang: "tspl", name: "", deviceId: "", density: 8, copies: 1, autoPrint: true, invert: false, baud: 9600 },
+    printer: { mode: "system", lang: "tspl", name: "", deviceId: "", density: 8, copies: 1, autoPrint: true, invert: false, baud: 9600, autoReconnect: true, serialInfo: null },
     publicUrl: "https://quality.guvelsystems.com/pieza.html",
     pieceFields: DEFAULT_PIECE_FIELDS.slice(),
     pin: "1234",
@@ -157,50 +157,143 @@ let bleChar = null, serialPort = null;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const support = () => ({ ble: !!navigator.bluetooth, serial: !!navigator.serial });
 
+/* ---------- Impresora predeterminada: reconexión automática ----------
+   El navegador exige un toque la PRIMERA vez que se elige una impresora. Después, el Kiosko
+   la recuerda (Impresora predeterminada) y, si se apaga, se duerme o se aleja, la vuelve a
+   buscar sola: al abrir el Kiosko, al volver a la pestaña, cada vez que se desconecta y justo
+   antes de imprimir. Solo si el navegador "olvidó" el permiso hay que tocar «Conectar». */
+const listeners = new Set();
+let printerState = "idle";          // idle | connecting | ready | lost | none
+export const printerStatus = () => printerState;
+export const onPrinterStatus = (fn) => { listeners.add(fn); fn(printerState); return () => listeners.delete(fn); };
+const setState = (st) => { if (st !== printerState) { printerState = st; listeners.forEach((fn) => { try { fn(st); } catch { /* ui */ } }); } };
+
 async function bleConnect(device) {
   const server = device.gatt.connected ? device.gatt : await device.gatt.connect();
   for (const svc of await server.getPrimaryServices()) {
-    for (const ch of await svc.getCharacteristics()) if (ch.properties.writeWithoutResponse || ch.properties.write) { bleChar = ch; return ch; }
+    for (const ch of await svc.getCharacteristics()) if (ch.properties.writeWithoutResponse || ch.properties.write) { bleChar = ch; watchBle(device); return ch; }
   }
   throw new Error("La impresora no expone una característica de escritura por Bluetooth.");
 }
-/** Elegir impresora (requiere un toque del usuario: lo exige el navegador) */
-export async function pickPrinter(s) {
+/** La impresora predeterminada (Bluetooth) que el navegador ya autorizó en este equipo */
+async function knownBle(s) {
+  if (!navigator.bluetooth?.getDevices) return null;
+  const list = await navigator.bluetooth.getDevices();
+  return list.find((d) => d.id === s.printer.deviceId) || (s.printer.name ? list.find((d) => d.name === s.printer.name) : null) || null;
+}
+/** Espera a que la impresora "anuncie" que está encendida (si el navegador lo permite) */
+async function waitAdvert(device, ms) {
+  if (!device.watchAdvertisements) return sleep(Math.min(ms, 1500));
+  const ac = new AbortController();
+  try {
+    await Promise.race([
+      new Promise((res) => { device.addEventListener("advertisementreceived", res, { once: true }); device.watchAdvertisements({ signal: ac.signal }).catch(res); }),
+      sleep(ms),
+    ]);
+  } finally { ac.abort(); }
+}
+/** Conecta a la predeterminada, con reintentos (las impresoras tardan en despertar) */
+async function connectBle(s, { tries = 3 } = {}) {
+  if (bleChar?.service?.device?.gatt?.connected) { setState("ready"); return bleChar; }
+  const dev = await knownBle(s);
+  if (!dev) { setState("none"); throw Object.assign(new Error("El navegador ya no tiene permiso para la impresora predeterminada. Toca «Conectar impresora»."), { needsPick: true }); }
+  setState("connecting");
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try { const ch = await bleConnect(dev); setState("ready"); return ch; }
+    catch (e) { last = e; bleChar = null; await waitAdvert(dev, 1200 + i * 1500); }
+  }
+  setState("lost");
+  throw new Error(`No se pudo conectar con «${s.printer.name || "la impresora"}». Verifica que esté encendida y cerca. (${last?.message || "sin respuesta"})`);
+}
+const watched = new WeakSet();
+let retryTimer = null, autoS = null;
+function watchBle(device) {
+  if (watched.has(device)) return; watched.add(device);
+  device.addEventListener("gattserverdisconnected", () => { bleChar = null; setState("lost"); scheduleRetry(2000); });
+}
+function scheduleRetry(ms) {
+  clearTimeout(retryTimer);
+  if (!autoS?.printer?.autoReconnect || autoS.printer.mode === "system") return;
+  retryTimer = setTimeout(async () => {
+    if (document.hidden) return scheduleRetry(5000);
+    try { await ensurePrinter(autoS, { tries: 1 }); }
+    catch (e) { if (!e.needsPick) scheduleRetry(Math.min(30000, ms * 2)); }
+  }, ms);
+}
+async function getSerial(s) {
+  if (serialPort && (serialPort.readable || serialPort.writable || serialPort.connected !== false)) return serialPort;
+  const ports = (await navigator.serial?.getPorts?.()) || [];
+  const info = s.printer.serialInfo;
+  serialPort = (info ? ports.find((p) => { const i = p.getInfo?.() || {}; return i.usbVendorId === info.usbVendorId && i.usbProductId === info.usbProductId; }) : null) || ports[0] || null;
+  if (!serialPort) { setState("none"); throw Object.assign(new Error("No hay puerto de impresora autorizado. Toca «Conectar impresora»."), { needsPick: true }); }
+  return serialPort;
+}
+let serialWired = false;
+function wireSerial() {
+  if (serialWired || !navigator.serial) return; serialWired = true;
+  navigator.serial.addEventListener("disconnect", (e) => { if (!serialPort || e.target === serialPort) { serialPort = null; setState("lost"); } });
+  navigator.serial.addEventListener("connect", () => { if (autoS) ensurePrinter(autoS, { tries: 1 }).catch(() => {}); });
+}
+/** Deja lista la impresora predeterminada (sin pedir nada al usuario si ya hay permiso) */
+export async function ensurePrinter(s, { tries = 3 } = {}) {
+  if (s.printer.mode === "system") { setState("ready"); return; }
+  if (s.printer.mode === "ble") { await connectBle(s, { tries }); return; }
+  const port = await getSerial(s);
+  if (!port.writable) {
+    let last;
+    for (let i = 0; i < tries; i++) { try { await port.open({ baudRate: Number(s.printer.baud) || 9600 }); break; } catch (e) { last = e; if (/already open/i.test(e.message)) break; await sleep(800 * (i + 1)); } }
+    if (!port.writable) { setState("lost"); throw new Error("No se pudo abrir el puerto de la impresora. " + (last?.message || "")); }
+  }
+  setState("ready");
+}
+/** Al abrir el Kiosko: conecta sola a la predeterminada y la mantiene conectada */
+export function startAutoConnect(s) {
+  autoS = s;
+  if (s.printer.mode === "system" || !s.printer.name) { setState(s.printer.mode === "system" ? "ready" : "none"); return; }
+  wireSerial();
+  ensurePrinter(s, { tries: 2 }).catch((e) => { if (!e.needsPick) scheduleRetry(4000); });
+  if (!startAutoConnect.wired) {
+    startAutoConnect.wired = true;
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && autoS && printerState !== "ready") ensurePrinter(autoS, { tries: 1 }).catch(() => {}); });
+  }
+}
+/** Elegir impresora (requiere un toque del usuario: lo exige el navegador).
+ *  sameOnly: vuelve a autorizar SOLO la predeterminada (el selector muestra únicamente esa). */
+export async function pickPrinter(s, { sameOnly = false } = {}) {
   if (s.printer.mode === "ble") {
     if (!navigator.bluetooth) throw new Error("Este navegador no tiene Bluetooth web. Usa Chrome o Edge en Android, Windows o macOS.");
-    const dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BLE_SERVICES });
+    const opts = sameOnly && s.printer.name ? { filters: [{ name: s.printer.name }], optionalServices: BLE_SERVICES } : { acceptAllDevices: true, optionalServices: BLE_SERVICES };
+    const dev = await navigator.bluetooth.requestDevice(opts);
+    setState("connecting");
     await bleConnect(dev);
-    s.printer.name = dev.name || "Impresora Bluetooth"; s.printer.deviceId = dev.id; return s.printer.name;
+    s.printer.name = dev.name || "Impresora Bluetooth"; s.printer.deviceId = dev.id; setState("ready"); return s.printer.name;
   }
   if (s.printer.mode === "serial") {
     if (!navigator.serial) throw new Error("Este navegador no permite puertos serie. Usa Chrome o Edge en una computadora.");
-    serialPort = await navigator.serial.requestPort();
-    s.printer.name = "Puerto serie / Bluetooth emparejado"; return s.printer.name;
+    const info = s.printer.serialInfo;
+    serialPort = await navigator.serial.requestPort(sameOnly && info?.usbVendorId ? { filters: [{ usbVendorId: info.usbVendorId, usbProductId: info.usbProductId }] } : {});
+    const i = serialPort.getInfo?.() || {};
+    s.printer.serialInfo = i.usbVendorId ? { usbVendorId: i.usbVendorId, usbProductId: i.usbProductId } : null;
+    s.printer.name = "Puerto serie / Bluetooth emparejado"; wireSerial(); return s.printer.name;
   }
-  s.printer.name = "Impresora del sistema"; return s.printer.name;
+  s.printer.name = "Impresora del sistema"; setState("ready"); return s.printer.name;
 }
-async function getBle(s) {
-  if (bleChar?.service?.device?.gatt?.connected) return bleChar;
-  const known = navigator.bluetooth?.getDevices ? (await navigator.bluetooth.getDevices()).find((d) => d.id === s.printer.deviceId) : null;
-  if (known) return bleConnect(known);
-  throw new Error("La impresora Bluetooth no está conectada. Abre ⚙ → Impresora → Buscar impresora.");
-}
-async function getSerial() {
-  if (!serialPort) serialPort = (await navigator.serial?.getPorts?.())?.[0] || null;
-  if (!serialPort) throw new Error("No hay puerto de impresora autorizado. Abre ⚙ → Impresora → Buscar impresora.");
-  return serialPort;
+async function writeBle(ch, bytes) {
+  const size = 180, noResp = ch.properties.writeWithoutResponse;
+  for (let i = 0; i < bytes.length; i += size) { const part = bytes.slice(i, i + size); noResp && ch.writeValueWithoutResponse ? await ch.writeValueWithoutResponse(part) : await ch.writeValue(part); await sleep(noResp ? 12 : 2); }
 }
 async function sendBytes(s, bytes) {
   if (s.printer.mode === "ble") {
-    const ch = await getBle(s), size = 180, noResp = ch.properties.writeWithoutResponse;
-    for (let i = 0; i < bytes.length; i += size) { const part = bytes.slice(i, i + size); noResp && ch.writeValueWithoutResponse ? await ch.writeValueWithoutResponse(part) : await ch.writeValue(part); await sleep(noResp ? 12 : 2); }
+    let ch = await connectBle(s);
+    try { await writeBle(ch, bytes); }
+    catch { bleChar = null; ch = await connectBle(s, { tries: 2 }); await writeBle(ch, bytes); }   // se cayó a medio envío: reconecta y repite una vez
     return;
   }
-  const port = await getSerial();
-  if (!port.writable) await port.open({ baudRate: Number(s.printer.baud) || 9600 });
+  await ensurePrinter(s);
+  const port = await getSerial(s);
   const w = port.writable.getWriter(); try { await w.write(bytes); } finally { w.releaseLock(); }
-}
-/** Impresión con el diálogo del sistema: una página del tamaño exacto de la etiqueta */
+}/** Impresión con el diálogo del sistema: una página del tamaño exacto de la etiqueta */
 function systemPrint(s, canvas) {
   return new Promise((resolve) => {
     const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";

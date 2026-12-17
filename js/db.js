@@ -222,7 +222,15 @@ async function retrySkew(run) {
   }
 }
 
-async function fetchAll(table) {
+/** Bitácoras que crecen sin parar: al iniciar sesión basta lo reciente (Historial muestra 300) */
+const RECENT_ONLY = { activity_log: 2000, support_access_log: 1000 };
+async function fetchRecent(table, limit) {
+  const { data, error } = await retrySkew(() => sb.from(table).select("*").order("created_at", { ascending: false }).limit(limit));
+  if (error) return fetchAll(table, true);   // sin columna created_at u otra diferencia: carga completa, como antes
+  return data.reverse();
+}
+async function fetchAll(table, full = false) {
+  if (!full && RECENT_ONLY[table]) return fetchRecent(table, RECENT_ONLY[table]);
   const out = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await retrySkew(() => sb.from(table).select("*").range(from, from + 999));
@@ -259,7 +267,24 @@ function persist() {
 
 /* ------------------------------ Lectura ------------------------------ */
 export const rows = (t) => state.data[t] || [];
-export const get = (t, id) => (id ? rows(t).find((r) => r.id === id) : undefined);
+/* Búsqueda por id con índice: antes cada get() recorría la tabla completa, y las listas hacen
+   cientos de get() por pantalla. El índice (id → posición) se arma una vez por tabla y se valida
+   en cada lectura; si la tabla cambió (alta, baja, recarga), se rehace solo. */
+const IDX = new WeakMap();
+function indexOf(arr) {
+  let m = IDX.get(arr);
+  if (!m || m.n !== arr.length) { m = { n: arr.length, map: new Map() }; for (let i = 0; i < arr.length; i++) m.map.set(arr[i]?.id, i); IDX.set(arr, m); }
+  return m;
+}
+export const get = (t, id) => {
+  if (!id) return undefined;
+  const arr = rows(t), m = indexOf(arr), i = m.map.get(id);
+  if (i !== undefined && arr[i]?.id === id) return arr[i];
+  // No está o se movió (p. ej. una baja y un alta dejan el mismo tamaño): confirma recorriendo y rehace el índice
+  if (!arr.some((r) => r.id === id)) return undefined;
+  IDX.delete(arr); const k = indexOf(arr).map.get(id);   // se movió (baja + alta con el mismo tamaño): rehace el índice
+  return k === undefined ? undefined : arr[k];
+};
 export const profileName = (id) => get("profiles", id)?.full_name || "—";
 export const can = {
   get write() { return ["admin", "manager", "supervisor", "auditor"].includes(state.profile?.role); },

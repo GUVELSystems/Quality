@@ -1,4 +1,4 @@
-﻿/* =====================================================================
+/* =====================================================================
    Capa "Sage-Style" sobre GUVEL Quality (solo comportamiento de la interfaz)
    · Barra de módulos visible en la parte superior (se arma con los mismos
      mosaicos y permisos que ya calcula main.js para el menú desplegable)
@@ -22,26 +22,10 @@ applyMotion();
 /* ------------------------- Cursor: punto neón azul ------------------------- */
 const LS_NEON = "gq-neon-cursor";
 const neonOn = () => localStorage.getItem(LS_NEON) !== "0" && matchMedia("(pointer: fine)").matches;
+// Antes era un <div> que seguía al mouse con JavaScript (se veía trabado cuando la página estaba ocupada).
+// Ahora es un cursor con imagen que dibuja el sistema operativo (css/sage.css): cero retraso.
 const Neon = {
-  el: null,
-  start() {
-    if (this.el) return;
-    this.el = Object.assign(document.createElement("div"), { id: "neonCursor", className: "hide" });
-    this.el.setAttribute("aria-hidden", "true");
-    document.body.appendChild(this.el);
-    const HOT = 'a, button, select, summary, label, [role="button"], [data-action], .ws-tile, .slot, input[type="checkbox"], input[type="radio"], tr[data-action]';
-    document.addEventListener("pointermove", (e) => {
-      if (e.pointerType !== "mouse") return;
-      this.el.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
-      this.el.classList.remove("hide");
-      this.el.classList.toggle("hover", !!e.target.closest?.(HOT));
-    }, { passive: true });
-    document.addEventListener("pointerdown", () => this.el.classList.add("down"));
-    document.addEventListener("pointerup", () => this.el.classList.remove("down"));
-    document.documentElement.addEventListener("pointerleave", () => this.el.classList.add("hide"));
-    window.addEventListener("blur", () => this.el.classList.add("hide"));
-  },
-  apply() { document.documentElement.classList.toggle("neon", neonOn()); if (neonOn()) this.start(); },
+  apply() { document.documentElement.classList.toggle("neon", neonOn()); document.getElementById("neonCursor")?.remove(); },
 };
 Neon.apply();
 

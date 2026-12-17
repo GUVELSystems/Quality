@@ -9,7 +9,7 @@ import * as db from "../db.js";
 import { esc, uuid, today, fmtDate, fmtDateTime } from "../utils.js";
 import { icon } from "../icons.js";
 import { setHead, navigate, rerender } from "../router.js";
-import { on, onChange, onInput, badge, userCell, empty, openForm, confirmDialog, toast } from "../ui.js";
+import { on, onChange, onInput, badge, userCell, empty, openForm, openDialog, confirmDialog, toast } from "../ui.js";
 import { attachmentsSection, hooks } from "./attachments.js";
 import { exportInspectionResult } from "../pdf-inspection.js";
 import { exportInspectionExcel } from "../xlsx-inspection.js";
@@ -117,7 +117,7 @@ function renderFormatoDetail(root, id) {
   const waiting = db.rows("inspection_requests").filter((q) => q.status === "pendiente" && q.format_id === f.id);
   const waitNote = waiting.length ? `<div class="note" style="border-left:4px solid var(--warn, #E8A23B)">
       ${waiting.map((q) => `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b>${esc(q.code)}</b> espera este formato · ${esc(q.requester_name || "")}${q.comments ? `<div class="muted" style="white-space:pre-line;font-size:13px">${esc(q.comments)}</div>` : ""}</div>
-        <button class="btn sm primary" data-action="insp-req-attend" data-id="${q.id}" ${items.length ? "" : `disabled title="Primero agrega y guarda las características"`}>${icon("check2")} Atender solicitud</button></div>`).join("")}
+        <span class="req-acts"><button class="btn sm primary" data-action="insp-req-attend" data-id="${q.id}" ${items.length ? "" : `disabled title="Primero agrega y guarda las características"`}>${icon("check2")} Atender solicitud</button>${cancelBtn(q)}</span></div>`).join("")}
       ${items.length ? "" : `<div class="muted" style="margin-top:6px;font-size:13px">Agrega las características (balloons), adjunta el dibujo y pulsa <b>Guardar características</b>; luego atiende la solicitud.</div>`}
     </div>` : "";
   root.innerHTML = `<div class="stack">${waitNote}
@@ -152,6 +152,8 @@ const activeFormats = () => formatRows().filter((f) => f.active !== false);
 /** Solicitud de un número de parte nuevo (desde el Kiosko) que todavía no tiene formato */
 const needsFormat = (r) => !r.format_id || !db.get("inspection_formats", r.format_id);
 const normPN = (s) => String(s || "").toUpperCase().replace(/\s+/g, "");
+/** «X» junto a Atender: cancelar la solicitud (Supervisor, Manager y Admin) */
+const cancelBtn = (r) => (db.can.qcManage ? `<button type="button" class="btn sm ghost icon req-x" data-action="insp-req-cancel" data-id="${r.id}" title="Cancelar solicitud" aria-label="Cancelar solicitud ${esc(r.code)}">${icon("close")}</button>` : "");
 const pendingRequests = () =>db.rows("inspection_requests").filter((r) => r.status === "pendiente").sort((a, b) => (a.created_at || "").localeCompare(b.created_at || ""));
 
 function newRequestForm() {
@@ -185,18 +187,21 @@ function renderSolicitudes(root) {
   root.innerHTML = `<div class="panel">
     <div class="toolbar"><span class="count">${list.length} solicitud(es) pendiente(s)</span><button class="btn primary" data-action="insp-req-new">${icon("plus")} Nueva solicitud</button></div>
     ${list.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Folio</th><th>Solicitante</th><th>Número de parte</th><th>Lote</th><th>Cantidad</th><th>Servicio</th><th>Recibida</th><th></th></tr></thead><tbody>
-      ${list.map((r) => { const nw = needsFormat(r); return `<tr><td class="code">${esc(r.code)}</td><td>${esc(r.requester_name)}<span class="sub">${esc(r.requester_email)}</span></td><td class="mono">${esc(r.part_number)}${nw ? ` <span class="badge" data-tone="warn">Nuevo N/P</span>` : ""}<span class="sub">${nw ? "Sin formato · se crea al atender" : esc(r.part_name)}</span></td><td>${esc(r.lot_number || "—")}</td><td>${r.quantity ?? "—"}</td><td>${esc(r.service_type || "—")}</td><td>${fmtDateTime(r.created_at)}</td><td><button class="btn sm primary" data-action="insp-req-attend" data-id="${r.id}">${icon("check2")} Atender</button></td></tr>`; }).join("")}
+      ${list.map((r) => { const nw = needsFormat(r); return `<tr><td class="code">${esc(r.code)}</td><td>${esc(r.requester_name)}<span class="sub">${esc(r.requester_email)}</span></td><td class="mono">${esc(r.part_number)}${nw ? ` <span class="badge" data-tone="warn">Nuevo N/P</span>` : ""}<span class="sub">${nw ? "Sin formato · se crea al atender" : esc(r.part_name)}</span></td><td>${esc(r.lot_number || "—")}</td><td>${r.quantity ?? "—"}</td><td>${esc(r.service_type || "—")}</td><td>${fmtDateTime(r.created_at)}</td><td><span class="req-acts"><button class="btn sm primary" data-action="insp-req-attend" data-id="${r.id}">${icon("check2")} Atender</button>${cancelBtn(r)}</span></td></tr>`; }).join("")}
       </tbody></table></div>` : empty("Sin solicitudes pendientes", "Las solicitudes nuevas del Kiosk o capturadas aquí aparecerán en esta lista.", "inspection")}
   </div>`;
 }
 
 /* ============================= REGISTROS ============================= */
 function renderRegistros(root) {
-  const list = db.rows("inspection_records").sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
+  // Registros dimensionales + solicitudes canceladas (quedan como CANCELADA, con su motivo)
+  const cancelled = db.rows("inspection_requests").filter((q) => q.status === "cancelada").map((q) => ({ ...q, _cancel: true, created_at: q.cancelled_at || q.updated_at || q.created_at }));
+  const list = [...db.rows("inspection_records"), ...cancelled].sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
+  const recs = list.length - cancelled.length;
   root.innerHTML = `<div class="panel">
-    <div class="toolbar"><span class="count">${list.length} registro(s)</span></div>
+    <div class="toolbar"><span class="count">${recs} registro(s)${cancelled.length ? ` · ${cancelled.length} cancelada(s)` : ""}</span></div>
     ${list.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Folio</th><th>Número de parte</th><th>Lote</th><th>Inspector</th><th>Resultado</th><th>Fecha</th></tr></thead><tbody>
-      ${list.map((r) => `<tr data-action="insp-rec-open" data-id="${r.id}"><td class="code">${esc(r.code)}</td><td class="mono">${esc(r.part_number)}<span class="sub">${esc(r.part_name)}</span></td><td>${esc(r.lot_number || "—")}</td><td>${userCell(db.get("profiles", r.inspector_id))}</td><td>${r.overall_result ? `<span class="badge" data-tone="${r.overall_result === "cumple" ? "ok" : "danger"}">${r.overall_result === "cumple" ? "Cumple" : "No cumple"}</span>` : '<span class="muted">Pendiente</span>'}</td><td>${fmtDateTime(r.created_at)}</td></tr>`).join("")}
+      ${list.map((r) => r._cancel ? `<tr data-action="insp-req-cancel-view" data-id="${r.id}" class="row-cancel"><td class="code">${esc(r.code)}</td><td class="mono">${esc(r.part_number)}<span class="sub">${esc(r.part_name || "")}</span></td><td>${esc(r.lot_number || "—")}</td><td>${userCell(db.get("profiles", r.cancelled_by))}</td><td><span class="badge" data-tone="neutral">Cancelada</span><span class="sub" title="${esc(r.cancel_reason || "")}">${esc((r.cancel_reason || "").slice(0, 60))}${(r.cancel_reason || "").length > 60 ? "…" : ""}</span></td><td>${fmtDateTime(r.created_at)}</td></tr>` : `<tr data-action="insp-rec-open" data-id="${r.id}"><td class="code">${esc(r.code)}</td><td class="mono">${esc(r.part_number)}<span class="sub">${esc(r.part_name)}</span></td><td>${esc(r.lot_number || "—")}</td><td>${userCell(db.get("profiles", r.inspector_id))}</td><td>${r.overall_result ? `<span class="badge" data-tone="${r.overall_result === "cumple" ? "ok" : "danger"}">${r.overall_result === "cumple" ? "Cumple" : "No cumple"}</span>` : '<span class="muted">Pendiente</span>'}</td><td>${fmtDateTime(r.created_at)}</td></tr>`).join("")}
       </tbody></table></div>` : empty("Sin registros", "Al atender una solicitud, su registro dimensional aparecerá aquí.", "list")}
   </div>`;
 }
@@ -609,7 +614,35 @@ on("insp-req-attend", (el) => {
     },
   });
 });
-on("insp-rec-open", (el) => navigate(`inspecciones/registro/${el.dataset.id}`));
+/* ---- Cancelar una solicitud: pide el motivo y queda en Registros como CANCELADA ---- */
+on("insp-req-cancel", (el) => {
+  if (!db.can.qcManage) return toast("Tu rol no puede cancelar solicitudes.", "danger");
+  const r = db.get("inspection_requests", el.dataset.id);
+  if (!r || r.status !== "pendiente") return toast("Esta solicitud ya no está pendiente.", "warn");
+  openForm({
+    eyebrow: `${r.code} · ${r.part_number}`, title: "Cancelar solicitud", submitLabel: "Cancelar solicitud",
+    intro: `<div class="note" data-tone="warn" style="margin-bottom:14px">La solicitud de <b>${esc(r.requester_name || "—")}</b>${r.lot_number ? ` (lote ${esc(r.lot_number)})` : ""} saldrá de la fila y quedará en <b>Registros</b> como <b>CANCELADA</b>, con el motivo que escribas.${r.comments ? `<div class="muted" style="white-space:pre-line;margin-top:6px;font-size:13px">${esc(r.comments)}</div>` : ""}</div>`,
+    fields: [{ name: "reason", label: "Motivo de la cancelación", type: "textarea", required: true, span2: true, placeholder: "Ej. Solicitud duplicada · la pieza ya se liberó · número de parte equivocado" }],
+    onSubmit: async (v) => {
+      const reason = (v.reason || "").trim();
+      if (reason.length < 3) throw new Error("Escribe el motivo de la cancelación.");
+      const fresh = db.get("inspection_requests", r.id);
+      if (fresh?.status !== "pendiente") throw new Error("Alguien ya atendió o canceló esta solicitud.");
+      await db.update("inspection_requests", r.id, { status: "cancelada", cancel_reason: reason, cancelled_at: new Date().toISOString(), cancelled_by: db.state.profile.id });
+      toast(`Solicitud ${r.code} cancelada`, "ok"); await rerender();
+    },
+  });
+});
+on("insp-req-cancel-view", (el) => {
+  const r = db.get("inspection_requests", el.dataset.id); if (!r) return;
+  const row = (k, v) => `<div class="insp-dl-item"><dt>${esc(k)}</dt><dd>${v}</dd></div>`;
+  openDialog({
+    eyebrow: `${r.code} · ${r.part_number}`, title: "Solicitud cancelada",
+    body: `<dl class="insp-dl">${row("Estado", `<span class="badge" data-tone="neutral">Cancelada</span>`)}${row("Motivo", `<span style="white-space:pre-line">${esc(r.cancel_reason || "—")}</span>`)}${row("Canceló", esc(db.profileName(r.cancelled_by)))}${row("Fecha", fmtDateTime(r.cancelled_at))}
+      ${row("Solicitante", `${esc(r.requester_name || "—")} <span class="muted">${esc(r.requester_email || "")}</span>`)}${row("Lote", esc(r.lot_number || "—"))}${row("Recibida", fmtDateTime(r.created_at))}${r.comments ? row("Comentarios", `<span style="white-space:pre-line">${esc(r.comments)}</span>`) : ""}</dl>`,
+    footer: `<button class="btn" data-close>Cerrar</button>`,
+  });
+});on("insp-rec-open", (el) => navigate(`inspecciones/registro/${el.dataset.id}`));
 /** Mientras se escribe, colorea la celda de una vez (antes de Guardar/Confirmar) — sin esperar nada */
 /** Colorea la celda al momento (sin volver a dibujar la pantalla, para no perder lo demás que se capturó) */
 function paintLiveCell(el) {

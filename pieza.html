@@ -39,6 +39,7 @@
   .status .st-t { font-weight: 800; font-size: 16px; } .status .st-s { color: #52647A; font-size: 13px; }
   .status .st-txt { flex: 1 1 220px; }
   .status.wait { background: #FBF0D6; } .status.wait .dot { background: #E0A100; animation: pulse 1.6s ease-in-out infinite; } .status.wait .st-t { color: #8A5A00; }
+  .status.cancel { background: #EEF1F5; } .status.cancel .dot { background: #7A8A9C; } .status.cancel .st-t { color: #52647A; text-decoration: none; }
   .status.done { background: #DDF4EA; } .status.done .dot { background: #1B9E77; } .status.done .st-t { color: #11704F; }
   .status.loading .dot { animation: pulse 1.2s ease-in-out infinite; }
   .res { display: inline-block; margin-left: 6px; padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 800; letter-spacing: .03em; }
@@ -96,7 +97,7 @@ async function fetchStatus(rid) {
     const req = db?.inspection_requests?.find((r) => r.id === rid);
     if (!req) return null;
     const rec = (db.inspection_records || []).find((x) => x.request_id === rid || x.id === req.record_id);
-    const base = { code: req.code, created_at: req.created_at, stage: !rec ? "registrado" : rec.status === "enviado" ? "resultados" : "en_inspeccion" };
+    const base = { code: req.code, created_at: req.created_at, cancelled_at: req.cancelled_at, stage: req.status === "cancelada" ? "cancelada" : !rec ? "registrado" : rec.status === "enviado" ? "resultados" : "en_inspeccion" };
     if (base.stage !== "resultados") return base;
     const items = (db.inspection_format_items || []).filter((i) => i.format_id === rec.format_id).sort((a, b) => a.position - b.position);
     return { ...base, record: rec, request: req, items, format_code: db.inspection_formats?.find((f) => f.id === rec.format_id)?.code, sent_by_name: db.profiles?.find((p) => p.id === rec.sent_by)?.full_name };
@@ -114,6 +115,12 @@ async function showStatus(d) {
   try { s = await fetchStatus(d.rid); }
   catch { box.remove(); return; }   // sin conexión o función aún no instalada: queda la ficha como antes
   if (!s) { box.remove(); return; }
+  if (s.stage === "cancelada") {
+    const when = s.cancelled_at ? new Date(s.cancelled_at).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" }) : "";
+    set("cancel", "Solicitud cancelada", `Calidad canceló esta solicitud${when ? " el " + esc(when) : ""}. Si necesitas la inspección, registra una nueva en el Kiosko.`);
+    note.textContent = "Esta etiqueta ya no tendrá resultados.";
+    return;
+  }
   if (s.stage !== "resultados") {
     set("wait", "Registrado · En espera de resultados", s.stage === "en_inspeccion" ? "Calidad ya está inspeccionando esta pieza." : "La solicitud está en la fila de Calidad.");
     note.textContent = "Vuelve a escanear el código QR más tarde: aquí aparecerán los resultados en cuanto Calidad los libere.";

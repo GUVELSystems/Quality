@@ -2,6 +2,7 @@
 import { esc, initials } from "./utils.js";
 import { icon } from "./icons.js";
 import { t } from "./i18n.js";
+import { busyButton } from "./busy.js";
 
 /* ------------------------ Delegación de eventos ---------------------- */
 const handlers = {};
@@ -13,7 +14,7 @@ document.addEventListener("click", (e) => {
   const link = e.target.closest("a[href]");
   if (link && link !== el && el.contains(link)) return; // un enlace dentro de una fila gana
   const fn = handlers[el.dataset.action];
-  if (fn) { if (el.tagName !== "A") e.preventDefault(); fn(el, e); }
+  if (fn) { if (el.tagName !== "A") e.preventDefault(); const res = fn(el, e); if (res?.then && el.tagName === "BUTTON") busyButton(el, res.catch(() => {})); }
 });
 
 /** Repinta `fn` ahora, salvo que la persona esté escribiendo dentro de `root`: ahí se espera a que
@@ -184,10 +185,10 @@ export function openForm({ eyebrow, title, fields, values = {}, submitLabel = t(
     err.classList.add("hidden");
     if (!form.checkValidity()) { form.reportValidity(); return; }
     const btn = dlg.el.querySelector('button[type="submit"]');
-    btn.disabled = true;
+    btn.disabled = true; btn.classList.add("is-busy"); btn.setAttribute("aria-busy", "true");
     try { const res = await onSubmit(readForm(form, fields)); if (res !== false) dlg.close(); }
     catch (ex) { showErr(ex.message || String(ex)); }
-    finally { btn.disabled = false; }
+    finally { btn.disabled = false; btn.classList.remove("is-busy"); btn.removeAttribute("aria-busy"); }
   });
   dlg.el.querySelector("[data-del]")?.addEventListener("click", async () => {
     if (!(await confirmDialog({ title: "¿Eliminar registro?", message: "Esta acción no se puede deshacer.", confirmLabel: "Eliminar", danger: true }))) return;

@@ -100,6 +100,13 @@
   .k-dlg-b input:focus { outline: none; border-color: var(--flow); }
   .k-dlg-b .k-err { color: var(--stop-ink); font-size: 14px; font-weight: 600; min-height: 1em; }
   .k-newtag { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 99px; background: var(--flow); color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .03em; vertical-align: middle; }
+  /* Estado de la impresora predeterminada */
+  @media (max-width: 900px) { .k-pr span { display: none; } .k-pr { padding: 0 12px; } }
+  .k-pr { position: absolute; z-index: 5; left: max(14px, env(safe-area-inset-left)); top: max(14px, env(safe-area-inset-top)); display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border: 0; border-radius: 99px; background: var(--surface); color: var(--text-2); box-shadow: 0 4px 14px rgba(15,27,45,.12); font: inherit; font-size: 13px; font-weight: 700; cursor: default; }
+  .k-pr[hidden] { display: none; }
+  .k-pr i { width: 10px; height: 10px; border-radius: 50%; background: var(--text-3); }
+  .k-pr.ok i { background: #1B9E77; } .k-pr.busy i { background: #E0A100; animation: kpulse 1.2s ease-in-out infinite; } .k-pr.bad { cursor: pointer; color: var(--stop-ink, #C62828); } .k-pr.bad i { background: #E83B3B; }
+  @keyframes kpulse { 50% { opacity: .35; } }
   .k-foot { margin-top: 18px; font-size: 13px; color: var(--text-3); text-align: center; }
   /* Botón "Instalar app" (solo en el navegador; ya instalada no aparece) */
   .k-install { position: fixed; top: max(14px, env(safe-area-inset-top)); right: 72px; height: 48px; padding: 0 16px 0 12px; border: 0; border-radius: 99px; background: var(--ink); color: var(--bg); box-shadow: 0 4px 14px rgba(15,27,45,.18); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 8px; }
@@ -118,16 +125,31 @@
   <div class="k-card" id="card"><div class="k-empty">Cargando…</div></div>
   <div class="k-foot" id="foot"></div>
   <button class="k-gear" id="gear" type="button" title="Etiquetas e impresora" aria-label="Configuración de etiquetas e impresora">⚙</button>
+  <button class="k-pr" id="prSt" type="button" hidden title="Impresora predeterminada"><i></i><span></span></button>
   <button class="k-install" id="install" type="button" hidden title="Instalar el Kiosko como app en este equipo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span>Instalar app</span></button>
 
 <script type="module">
 import { CONFIG, isDemo } from "./js/config.js";
-import { loadSettings, printLabel, renderLabel } from "./js/label/label.js";
+import { loadSettings, saveSettings, printLabel, renderLabel, startAutoConnect, onPrinterStatus, pickPrinter } from "./js/label/label.js";
 import { openLabelSettings, askPin, PREVIEW_PAGE } from "./js/label/designer.js";
 import { pieceLink } from "./js/label/link.js";
 
 let labels = loadSettings();   // diseño e impresora de ESTE equipo
-document.getElementById("gear").addEventListener("click", async () => { if (await askPin(labels)) openLabelSettings(labels, (s) => { labels = s; if (document.getElementById("kf")) boot(); }); });   // al guardar, el formulario toma los servicios nuevos
+document.getElementById("gear").addEventListener("click", async () => { if (await askPin(labels)) openLabelSettings(labels, (s) => { labels = s; startAutoConnect(labels); if (document.getElementById("kf")) boot(); }); });
+
+/* ---- Impresora predeterminada: se conecta sola y muestra su estado ---- */
+const prBtn = document.getElementById("prSt");
+const PR_TXT = { ready: ["ok", "Impresora lista"], connecting: ["busy", "Conectando impresora…"], lost: ["bad", "Impresora desconectada · reintentando"], none: ["bad", "Toca para conectar la impresora"], idle: ["busy", "Buscando impresora…"] };
+/** Reautoriza la predeterminada con un toque (el navegador lo exige si olvidó el permiso) */
+async function reconnectPrinter() {
+  try { await pickPrinter(labels, { sameOnly: true }); saveSettings(labels); return true; }
+  catch (e) { if (e.name !== "NotFoundError") alert("No se pudo conectar: " + e.message); return false; }
+}
+if (labels.printer.mode !== "system" && labels.printer.name) {
+  onPrinterStatus((st) => { const [cls, txt] = PR_TXT[st] || PR_TXT.idle; prBtn.hidden = false; prBtn.className = "k-pr " + cls; prBtn.querySelector("span").textContent = txt; });
+  prBtn.addEventListener("click", () => { if (prBtn.classList.contains("bad")) reconnectPrinter(); });
+}
+startAutoConnect(labels);   // al guardar, el formulario toma los servicios nuevos
 
 /* ---- Instalar como app (PWA) ----
    Android/Chrome/Edge: instalador nativo. iPhone/iPad: no hay instalador, se muestran los 2 pasos de Safari.
@@ -438,7 +460,11 @@ async function boot() {
     const doPrint = async () => {
       printSt.className = "k-print"; printSt.textContent = "Imprimiendo etiqueta…";
       try { await printLabel(labels, labelData); printSt.className = "k-print ok"; printSt.textContent = labels.printer.mode === "system" ? "✓ Etiqueta enviada a impresión" : "✓ Etiqueta impresa"; }
-      catch (err) { printSt.className = "k-print bad"; printSt.textContent = "No se pudo imprimir: " + err.message + " La solicitud sí quedó registrada."; }
+      catch (err) {
+        printSt.className = "k-print bad";
+        printSt.innerHTML = `No se pudo imprimir: ${esc(err.message)} La solicitud sí quedó registrada.${labels.printer.mode !== "system" ? ` <button class="k-again" id="prFix" type="button" style="margin-top:8px">🔌 Conectar impresora e imprimir</button>` : ""}`;
+        document.getElementById("prFix")?.addEventListener("click", async () => { if (await reconnectPrinter()) doPrint(); });
+      }
     };
     document.getElementById("reprint").addEventListener("click", doPrint);
     if (labels.printer.autoPrint) doPrint();

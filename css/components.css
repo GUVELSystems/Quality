@@ -726,3 +726,11 @@ td.insp-cell-bad { background: var(--stop-soft); }
 .send-att-list .att-x svg { width: 14px; height: 14px; }
 .send-att-head .btn svg { width: 14px; height: 14px; }
 .send-att-list .att-x { opacity: 1; }
+
+/* Quality Control · cancelar solicitud */
+.req-acts { display: inline-flex; align-items: center; gap: 6px; }
+.req-x { width: 30px; min-width: 30px; height: 30px; padding: 0; color: var(--text-3); }
+.req-x:hover { color: var(--stop-ink, #E83B3B); background: var(--stop-soft, rgba(232,59,59,.1)); }
+.req-x svg { width: 14px; height: 14px; }
+tr.row-cancel td { color: var(--text-3); }
+tr.row-cancel .code { text-decoration: line-through; text-decoration-color: var(--text-3); }

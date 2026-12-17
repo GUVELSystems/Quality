@@ -1,13 +1,19 @@
 import * as db from "../db.js";
 import { esc, today, addDays, fmtDate, dueText, MONTHS_LONG, isoDate } from "../utils.js";
 import { icon } from "../icons.js";
-import { setHead } from "../router.js";
-import { badge, donut, bars, columns, empty } from "../ui.js";
+import { setHead, rerender } from "../router.js";
+import { badge, donut, bars, columns, empty, onChange } from "../ui.js";
+import { resolvePeriod, inPeriod, periodBar, applyPeriodChange, monthsIn, monthRange } from "../period.js";
 import { AUDIT_STATUS, FINDING_STATUS } from "../constants.js";
 import { classes, classTag, classTone, classOf, classBadge, overdueKind, stageOf, isInternal, STAGE_LABEL, STAGE_LABEL_INTERNAL } from "../workflow.js";
-import { auditStatus } from "./audits.js";
+import { auditStatus, completedLate } from "./audits.js";
 import { WS_LABEL, auditWs, findingWs, auditsOf, plansOf, findingsOf, lateActionsOf, lateVerifyOf } from "../scope.js";
 import { t as tr } from "../i18n.js";
+
+/* Periodo del Dashboard (se recuerda durante la sesión del navegador) */
+const P_KEY = "gq_dash_period";
+const P = (() => { try { return { mode: "all", ...JSON.parse(sessionStorage.getItem(P_KEY) || "{}") }; } catch { return { mode: "all" }; } })();
+onChange("dash-period", (el) => { applyPeriodChange(P, el.dataset.key, el.value); try { sessionStorage.setItem(P_KEY, JSON.stringify(P)); } catch { /* sin almacenamiento */ } rerender(); });
 
 const kpi = (label, value, sub, { tone = "", href = "" } = {}) =>
   `<${href ? `a href="${href}"` : "div"} class="kpi" data-tone="${tone}"><label>${esc(label)}</label><strong>${value}</strong><small>${sub}</small></${href ? "a" : "div"}>`;
@@ -24,22 +30,24 @@ export default {
     const firstName = (db.state.profile.full_name || "").trim().split(" ")[0] || "";
     setHead({ eyebrow: "GUVEL Quality", title: firstName ? `Bienvenido, ${firstName}` : "Dashboard", subtitle: tr("dashboardSubtitle") });
 
-    const open = (ws) => findingsOf(ws).filter((f) => f.status !== "cerrado");
+    const R = resolvePeriod(P), inP = (v) => inPeriod(v, R);
+    const open = (ws) => findingsOf(ws).filter((f) => f.status !== "cerrado" && inP(f.created_at));
     const allOpen = [...open("auditorias"), ...open("internas"), ...open("issues")];
     const WSS = ["auditorias", "internas", "issues"];
-    const lateA = WSS.flatMap(lateActionsOf), lateV = WSS.flatMap(lateVerifyOf), porAceptar = allOpen.filter((f) => f.status === "abierto");
+    const lateA = WSS.flatMap(lateActionsOf).filter((f) => inP(f.created_at)), lateV = WSS.flatMap(lateVerifyOf).filter((f) => inP(f.created_at)), porAceptar = allOpen.filter((f) => f.status === "abierto");
 
-    const monthKey = t.slice(0, 7);
+    // Cumplimiento: sin periodo elegido se mide el mes en curso (como siempre); con periodo, ese periodo
+    const CR = R || monthRange(t.slice(0, 7)), inC = (a) => inPeriod(a.scheduled_date, CR);
     const auds = [...auditsOf("auditorias"), ...auditsOf("internas")].filter((a) => a.status !== "cancelada");
-    const monthAud = auds.filter((a) => a.scheduled_date.startsWith(monthKey)), doneAud = monthAud.filter((a) => a.status === "completada");
-    const pct = (ws) => { const m = auditsOf(ws).filter((a) => a.status !== "cancelada" && a.scheduled_date.startsWith(monthKey)); return m.length ? Math.round((m.filter((a) => a.status === "completada").length / m.length) * 100) : 0; };
+    const monthAud = auds.filter(inC), doneAud = monthAud.filter((a) => a.status === "completada"), lateDone = doneAud.filter(completedLate).length;
+    const pct = (ws) => { const m = auditsOf(ws).filter((a) => a.status !== "cancelada" && inC(a)); return m.length ? Math.round((m.filter((a) => a.status === "completada").length / m.length) * 100) : 0; };
     const compliance = monthAud.length ? Math.round((doneAud.length / monthAud.length) * 100) : 0;
-    const scored = auds.filter((a) => a.status === "completada" && a.score != null);
+    const scored = auds.filter((a) => a.status === "completada" && a.score != null && inP(a.scheduled_date));
     const avgScore = scored.length ? Math.round(scored.reduce((s, a) => s + Number(a.score), 0) / scored.length) : null;
 
-    const notifs = db.rows("customer_notifications"), openN = notifs.filter((n) => db.get("findings", n.finding_id)?.status !== "cerrado"), lateN = openN.filter((n) => n.response_due && n.response_due < t);
-    const risks = db.rows("risks").filter((r) => r.status !== "cerrado"), highR = risks.filter((r) => r.score >= 15);
-    const opps = db.rows("opportunities"), activeO = opps.filter((o) => !["implementada", "descartada"].includes(o.status));
+    const notifs = db.rows("customer_notifications").filter((n) => inP(n.received_at || n.created_at)), openN = notifs.filter((n) => db.get("findings", n.finding_id)?.status !== "cerrado"), lateN = openN.filter((n) => n.response_due && n.response_due < t);
+    const risks = db.rows("risks").filter((r) => r.status !== "cerrado" && inP(r.created_at)), highR = risks.filter((r) => r.score >= 15);
+    const opps = db.rows("opportunities").filter((o) => inP(o.created_at)), activeO = opps.filter((o) => !["implementada", "descartada"].includes(o.status));
 
     const mine = auds.filter((a) => a.assigned_to === me && ["programada", "en_proceso"].includes(a.status)).sort((a, b) => a.scheduled_date.localeCompare(b.scheduled_date));
     const minePanel = mine.length ? `<div class="panel"><div class="panel-head"><h2>${tr("myPendingAudits")}</h2><small>${mine.length} ${tr("assignedToYou")}</small></div><div class="table-wrap"><table class="table"><tbody>
@@ -53,8 +61,8 @@ export default {
 
     /* Tendencia: hallazgos nuevos por mes */
     const all = db.rows("findings");
-    const months = Array.from({ length: 6 }, (_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - (5 - i)); return d; });
-    const trend = months.map((d) => { const key = isoDate(d).slice(0, 7); return { label: MONTHS_LONG[d.getMonth()].slice(0, 3), value: all.filter((f) => (f.created_at || "").slice(0, 7) === key).length }; });
+    const monthKeys = R ? monthsIn(R) : Array.from({ length: 6 }, (_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - (5 - i)); return isoDate(d).slice(0, 7); });
+    const trend = monthKeys.map((key) => ({ label: MONTHS_LONG[+key.slice(5, 7) - 1].slice(0, 3), value: all.filter((f) => inP(f.created_at) && isoDate(new Date(f.created_at || 0)).slice(0, 7) === key).length }));
 
     const upcoming = auds.filter((a) => ["programada", "en_proceso"].includes(a.status) && a.scheduled_date >= t).sort((a, b) => a.scheduled_date.localeCompare(b.scheduled_date)).slice(0, 5);
     const due = allOpen.filter((f) => overdueKind(f)).map((f) => {
@@ -64,13 +72,14 @@ export default {
     const livePlans = (ws) => plansOf(ws).filter((p) => p.end_date >= t).length;
     root.innerHTML = `
     <div class="stack">
+      <div class="panel period-panel">${periodBar(P, "dash-period")}<small class="muted">${R ? `Indicadores de <b>${esc(R.label)}</b>: hallazgos por fecha de registro y auditorías por fecha programada. Tus pendientes y los plazos críticos siempre muestran lo actual.` : "Mostrando todo el historial · el cumplimiento de auditorías es del mes en curso."}</small></div>
       ${minePanel}
       ${myFPanel}
       <div class="kpi-strip">
         ${kpi(tr("openFindings"), allOpen.length, `${porAceptar.length} ${tr("toAccept")}`, { tone: porAceptar.length ? "warn" : "info" })}
         ${kpi(tr("overdueActions"), lateA.length, tr("overdueActionsDesc"), { tone: lateA.length ? "danger" : "ok" })}
         ${kpi(tr("overdueVerifications"), lateV.length, tr("overdueVerificationsDesc"), { tone: lateV.length ? "danger" : "ok" })}
-        ${kpi(tr("auditCompliance"), compliance + "%", `${doneAud.length} ${tr("ofPrep")} ${monthAud.length} ${tr("ofTheMonth")}`, { tone: !monthAud.length ? "" : compliance >= 90 ? "ok" : compliance >= 70 ? "warn" : "danger" })}
+        ${kpi(tr("auditCompliance"), compliance + "%", `${doneAud.length} ${tr("ofPrep")} ${monthAud.length} ${R ? "del periodo" : tr("ofTheMonth")}${lateDone ? ` · ${lateDone} con retraso` : ""}`, { tone: !monthAud.length ? "" : compliance >= 90 ? "ok" : compliance >= 70 ? "warn" : "danger" })}
         ${kpi(tr("avgScore"), avgScore == null ? "—" : avgScore + "%", `${scored.length} ${tr("auditsEvaluated")}`, { tone: avgScore == null ? "" : avgScore >= 90 ? "ok" : "warn" })}
         ${kpi(tr("openIssues"), openN.length, `${lateN.length} ${tr("lateResponse")}`, { tone: lateN.length ? "warn" : "info" })}
         ${kpi(tr("highRisks"), highR.length, tr("scoreAtLeast"), { tone: highR.length ? "warn" : "ok" })}
@@ -92,7 +101,7 @@ export default {
         <div class="panel"><div class="panel-head"><h2>${tr("classification")}</h2><small>${tr("openFindingsShort")}</small></div><div class="panel-body">
           ${donut([...classes().map((c) => ({ label: classTag(c), color: { danger: "var(--stop)", warn: "var(--watch)", info: "var(--flow)" }[classTone(c)], value: allOpen.filter((f) => f.class_id === c.id).length })), { label: tr("unclassified"), color: "var(--idle)", value: allOpen.filter((f) => !classOf(f)).length }].filter((x) => x.value || x.label !== tr("unclassified")), tr("openFindingsShort"))}
         </div></div>
-        <div class="panel"><div class="panel-head"><h2>${tr("newFindings")}</h2><small>${tr("last6Months")}</small></div><div class="panel-body">${columns(trend)}</div></div>
+        <div class="panel"><div class="panel-head"><h2>${tr("newFindings")}</h2><small>${R ? esc(R.label) : tr("last6Months")}</small></div><div class="panel-body">${columns(trend)}</div></div>
       </div>
 
       <div class="grid cols-2">

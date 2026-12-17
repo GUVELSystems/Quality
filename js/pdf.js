@@ -43,12 +43,14 @@ async function logo() {
 
 const shortDate = (s) => { const d = parseDate(s); return `${DOW_SHORT[d.getDay()]} ${String(d.getDate()).padStart(2, "0")} ${fmtDate(s).split(" ")[1]}`; };
 const shortName = (p) => { const [a, b] = (p?.full_name || "Sin asignar").split(" "); return b ? `${a} ${b[0]}.` : a; };
-const statusColor = (a, st) => (st === "completada" ? C.ok : st === "vencida" ? C.stop : st === "en_proceso" || !a.assigned_to ? C.watch : C.cyan);
+const LATE = [201, 110, 0];
+const statusColor = (a, st) => (st === "completada" ? C.ok : st === "completada_tarde" ? LATE : st === "vencida" ? C.stop : st === "en_proceso" || !a.assigned_to ? C.watch : C.cyan);
 const effStatus = (a) => {
   if (["programada", "en_proceso"].includes(a.status)) {
     const lim = a.due_at ? new Date(a.due_at) : new Date(a.scheduled_date + "T23:59:59");
     if (lim < new Date()) return "vencida";
   }
+  if (a.status === "completada" && a.completed_at && new Date(a.completed_at) > (a.due_at ? new Date(a.due_at) : new Date(a.scheduled_date + "T23:59:59"))) return "completada_tarde";
   return a.status;
 };
 
@@ -144,7 +146,7 @@ export async function buildPlanPDF(planId) {
   /* Leyenda */
   y += 12;
   if (y > PH - 50) { doc.addPage(); y = M + 8; }
-  const leg = [[C.cyan, "Asignada"], [C.watch, "Sin asignar / en proceso"], [C.ok, "Completada"], [C.stop, "Vencida"], [C.wk, "Día inhábil sin asignación"], [C.out, "Fuera del periodo"]];
+  const leg = [[C.cyan, "Asignada"], [C.watch, "Sin asignar / en proceso"], [C.ok, "Completada"], [LATE, "Completada con retraso"], [C.stop, "Vencida"], [C.wk, "Día inhábil sin asignación"], [C.out, "Fuera del periodo"]];
   let lx = M;
   doc.setFont("helvetica", "normal"); doc.setFontSize(7.5);
   leg.forEach(([c, t]) => { fill(c); stroke(C.line); doc.rect(lx, y - 7, 9, 9, "FD"); ink(C.t2); doc.text(t, lx + 13, y); lx += 22 + doc.getTextWidth(t) + 14; });

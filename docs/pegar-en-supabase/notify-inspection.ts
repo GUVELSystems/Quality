@@ -40,6 +40,14 @@ Deno.serve(async (req) => {
     if (!UUID.test(recordId)) return json({ error: "record_id inválido" }, 400);
     const ccEmails: string[] = Array.isArray(body.cc_emails) ? body.cc_emails.filter((e: unknown) => typeof e === "string" && e.includes("@")) : [];
     const pdf = typeof body.pdf_base64 === "string" && body.pdf_base64.length < 8_000_000 ? (body.pdf_base64 as string) : null;
+    // Archivos adicionales elegidos en «Confirmar y enviar» (máx. 10 MB en total ≈ 14 MB en base64)
+    const SAFE = /\.(jpe?g|png|webp|gif|pdf|docx?|xlsx?|pptx?|txt|csv)$/i;
+    let extraLen = 0;
+    const extra = (Array.isArray(body.extra_files) ? body.extra_files : [])
+      .filter((f: { filename?: unknown; content?: unknown }) => typeof f?.filename === "string" && typeof f?.content === "string" && SAFE.test(f.filename as string))
+      .slice(0, 10)
+      .filter((f: { content: string }) => (extraLen += f.content.length) <= 14_500_000)
+      .map((f: { filename: string; content: string }) => ({ filename: f.filename.replace(/[\\/\r\n"]/g, "_").slice(-120), content: f.content }));
 
     const { data: rec } = await admin.from("inspection_records").select("*").eq("id", recordId).maybeSingle();
     if (!rec) return json({ error: "Registro no encontrado" }, 404);
@@ -66,7 +74,8 @@ Deno.serve(async (req) => {
         <tr><td style="padding:9px 12px;border-bottom:1px solid ${LINE};font:600 12.5px Arial,Helvetica,sans-serif;color:${MUTED}">Lote</td><td style="padding:9px 12px;border-bottom:1px solid ${LINE};font:14px Arial,Helvetica,sans-serif">${esc(rec.lot_number || "—")}</td></tr>
         <tr><td style="padding:9px 12px;font:600 12.5px Arial,Helvetica,sans-serif;color:${MUTED}">Resultado general</td><td style="padding:9px 12px;font:800 14px Arial,Helvetica,sans-serif;color:${overallColor}">${overallLabel}${pct != null ? ` · ${pct}% OK (${ok} OK / ${nok} NOK)` : ""}</td></tr>
       </table>
-      ${pdf ? `<p style="margin:16px 0 0;color:${MUTED};font-size:12.5px">Adjunto va el PDF con el detalle completo de la inspección.</p>` : ""}`;
+      ${pdf ? `<p style="margin:16px 0 0;color:${MUTED};font-size:12.5px">Adjunto va el PDF con el detalle completo de la inspección.</p>` : ""}
+      ${extra.length ? `<p style="margin:8px 0 0;color:${MUTED};font-size:12.5px">Archivos adicionales: ${extra.map((f: { filename: string }) => esc(f.filename)).join(", ")}</p>` : ""}`;
     const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:${ICE}">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${ICE};padding:24px 12px"><tr><td align="center">
       <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff">
@@ -76,10 +85,10 @@ Deno.serve(async (req) => {
       </table></td></tr></table></body></html>`;
     const text = `Inspección ${rec.code} · ${rec.part_number} (${rec.part_name})\nResultado: ${overallLabel}${pct != null ? ` (${pct}% OK)` : ""}\n`;
 
-    const attachments = pdf ? [{ filename: `${rec.code}_${rec.part_number}.pdf`, content: pdf }] : [];
+    const attachments = [...(pdf ? [{ filename: `${rec.code}_${rec.part_number}.pdf`, content: pdf }] : []), ...extra];
     const id = await sendMail(resendKey, { from, to, subject: `Resultado de inspección ${rec.code} · ${rec.part_number}`, html, text, attachments });
     await admin.from("inspection_records").update({ sent_at: rec.sent_at || new Date().toISOString() }).eq("id", recordId);
-    return json({ ok: true, provider_id: id, to });
+    return json({ ok: true, provider_id: id, to, extra_files: extra.length });
   } catch (e) {
     console.error(e);
     return json({ error: (e as Error).message || "Error inesperado" }, 500);

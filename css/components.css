@@ -204,7 +204,7 @@ a.kpi:hover { background: var(--surface-2); }
 .day-off { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--watch-ink); }
 .slot { display: block; width: 100%; text-align: left; padding: 6px 8px; min-height: 0; background: var(--surface-2); border: 1px solid var(--line-soft); border-left: 3px solid var(--s, var(--flow)); border-radius: 0; color: var(--ink); font-size: 12.5px; line-height: 1.3; }
 .slot:hover { background: var(--flow-soft); }
-.slot[data-status="completada"] { --s: var(--ok); } .slot[data-status="en_proceso"] { --s: var(--watch); }
+.slot[data-status="completada"] { --s: var(--ok); } .slot[data-status="completada_tarde"] { --s: var(--watch); } .slot[data-status="en_proceso"] { --s: var(--watch); }
 .slot[data-status="vencida"] { --s: var(--stop); } .slot[data-status="cancelada"] { --s: var(--idle); opacity: .6; }
 .slot.unassigned { border-style: dashed; border-left-style: solid; --s: var(--watch); }
 .slot b { display: flex; align-items: center; justify-content: space-between; gap: 6px; font: 600 11.5px var(--fig); letter-spacing: .02em; }
@@ -702,3 +702,27 @@ td.insp-cell-bad { background: var(--stop-soft); }
    comporta de forma inconsistente al activarse desde una <label>) — sigue en el documento y es
    completamente interactivo, solo invisible. */
 .sr-file-input { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+/* Periodo de análisis (Dashboard) */
+.period-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 12px 16px; }
+.period-panel > small { flex: 1 1 260px; font-size: 12.5px; }
+.period-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.period-bar .period-l { font: 600 11px var(--fig, inherit); letter-spacing: .08em; text-transform: uppercase; color: var(--text-3, #7A8A9C); }
+.period-bar .select { min-width: 180px; }
+.period-bar .period-d { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2, #52647A); }
+.period-bar .period-d .input { width: auto; }
+
+/* Confirmar y enviar · archivos adicionales */
+.send-att { margin-top: 16px; padding: 12px 14px; border: 1px dashed var(--line, #DDE6EE); border-radius: 12px; display: grid; gap: 8px; }
+.send-att-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 600; font-size: 13.5px; }
+.send-att-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.send-att-list li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 10px; background: var(--surface-2); }
+.send-att-list li > span { display: grid; flex: 1; min-width: 0; }
+.send-att-list li b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.send-att-list li small { color: var(--text-3); font-size: 11.5px; }
+.send-att-list .att-x { position: static; }
+.send-att-list li > svg { width: 18px; height: 18px; flex: none; color: var(--flow); }
+.send-att-list .att-x { flex: none; width: 26px; height: 26px; display: inline-grid; place-items: center; }
+.send-att-list .att-x svg { width: 14px; height: 14px; }
+.send-att-head .btn svg { width: 14px; height: 14px; }
+.send-att-list .att-x { opacity: 1; }

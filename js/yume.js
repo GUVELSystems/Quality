@@ -1,4 +1,4 @@
-﻿/* =====================================================================
+/* =====================================================================
    Yume AI · asistente de GUVEL Quality (motor local, sin servicios externos)
    Identidad inmutable. Todo lo propio del portal vive en YUME_CONFIG y lee
    los datos y permisos REALES de la app (db, workflow, bandeja).
@@ -7,6 +7,8 @@ import * as db from "./db.js";
 import { current, navigate, onAfterRender } from "./router.js";
 import { findingWs, auditWs, WS_LABEL, auditInfo } from "./scope.js";
 import { REPORTS, summary, openReport, downloadReport } from "./reports.js";
+import { AUDIT_STATUS } from "./constants.js";
+import { resolvePeriod, periodFromText, monthOptions, monthRange, currentMonth } from "./period.js";
 import { stageOf, isInternal, isEightD, dLabel, STAGE_LABEL, STAGE_LABEL_INTERNAL, overdueKind, milestones, canAct, canVerify, canVerify8D, canRegister, canSetStrategy, canActD } from "./workflow.js";
 import { inboxItems } from "./inbox.js";
 import { auditStatus } from "./modules/audits.js";
@@ -171,12 +173,13 @@ export const Yume = {
       <div class="yume-body"></div><form class="yume-ask"><input placeholder="Pregúntale algo a Yume AI…" autocomplete="off" aria-label="Mensaje para Yume AI"><button aria-label="Enviar">${icon("send")}</button></form>`;
     document.body.append(p, fab); this.el = p;
     p.querySelector(".x").onclick = () => this.toggle(false);
-    p.querySelector("form").onsubmit = (e) => { e.preventDefault(); const i = p.querySelector("input"), q = i.value.trim(); if (q) { this.ask(q); i.value = ""; } };
+    p.querySelector("form").onsubmit = (e) => { e.preventDefault(); const i = p.querySelector(".yume-ask input"), q = i.value.trim(); if (q) { this.ask(q); i.value = ""; } };
     p.addEventListener("click", (e) => {
       const c = e.target.closest("[data-q]"); if (c) return this.ask(c.dataset.q);
       const x = e.target.closest("[data-rep]");
       if (x) {
-        const opts = { weeks: +x.dataset.weeks || 8 };
+        let opts = { weeks: +x.dataset.weeks || 8 };
+        try { opts = { ...opts, ...JSON.parse(x.dataset.opts || "{}") }; } catch { /* opciones por defecto */ }
         try {
           if (x.dataset.act === "open") { if (!openReport(x.dataset.rep, opts)) { downloadReport(x.dataset.rep, opts); x.textContent = "✓ Descargado (el navegador bloqueó la ventana)"; } }
           else { downloadReport(x.dataset.rep, opts); x.textContent = "✓ Descargado"; }
@@ -184,6 +187,16 @@ export const Yume = {
         return;
       }
       const g = e.target.closest("[data-go]"); if (g) { e.preventDefault(); if (g.dataset.rec) this.ctx.rec = g.dataset.rec; this.toggle(false); C.go(g.dataset.go); }
+    });
+    /* Periodo del mini dashboard: al cambiarlo se recalcula ahí mismo */
+    p.addEventListener("change", (e) => {
+      const box = e.target.closest(".ydash"); if (!box || !e.target.closest(".yper")) return;
+      const id = box.dataset.rid, sel = box.querySelector(".yper select").value;
+      let per = { mode: "all" };
+      if (/^\d{4}-\d{2}$/.test(sel)) per = { mode: "month", month: sel };
+      else if (sel === "range") { const m = monthRange(currentMonth()); per = { mode: "range", from: box.querySelector(".yper-from")?.value || m.from, to: box.querySelector(".yper-to")?.value || today() }; }
+      const r = resolvePeriod(per), base = { weeks: +box.dataset.weeks || 8 };
+      try { box.outerHTML = this.dashHTML(id, r ? { ...base, ...r, mode: per.mode, month: per.month } : base); } catch (err) { console.error(err); }
     });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !p.hidden && !document.querySelector(".overlay")) this.toggle(false); });
     Eyes.start();
@@ -227,7 +240,7 @@ export const Yume = {
   toggle(force) {
     const show = typeof force === "boolean" ? force : this.el.hidden;
     if (show && !this.started) this.render();
-    this.el.hidden = !show; if (show) setTimeout(() => this.el.querySelector("input").focus(), 60);
+    this.el.hidden = !show; if (show) setTimeout(() => this.el.querySelector(".yume-ask input").focus(), 60);
     Eyes.queue();
   },
   /** ¿Me piden HACER una tarea (no puedo) o CÓMO hacerla (guía)? Sigue el tema de la conversación ("¿y cómo puedo hacerla?") */
@@ -257,7 +270,7 @@ export const Yume = {
       const tip = AUDIT_TIPS[type] || "";
       const steps = `<b>Cómo hacer tu auditoría</b><br>1. Ábrela desde <b>Pendientes</b> o en <b>Auditorías → Auditorías</b> (filtro «Mías»).<br>2. Ve a piso: la ficha te dice parte, línea, proceso y turno.<br>3. Responde cada pregunta <b>Cumple / No cumple / N/A</b>. En <b>No cumple</b> el comentario es obligatorio; agrega foto o evidencia. En dimensiones captura el valor medido.<br>4. Usa <b>Guardar avance</b> si te interrumpen.<br>5. Al terminar, <b>Finalizar auditoría</b>: se calcula el resultado y cada No cumple genera su hallazgo.`;
       const list = mine.length ? `<br><br>Tienes <b>${mine.length}</b> por hacer: ${mine.slice(0, 3).map((a) => { const r = rec(a.id); return r ? `${link(r)} <small>(${fmtDate(a.scheduled_date)}${auditStatus(a) === "vencida" ? " · <b>vencida</b>" : ""})</small>` : ""; }).filter(Boolean).join(", ")}${mine.length > 3 ? "…" : ""}` : `<br><br>Ahora no tienes auditorías asignadas pendientes 🎉`;
-      const focus = target && !mine.some((a) => a.id === target.id) ? `<br><br>Sobre ${link(target)}: está <b>${esc(String(auditStatus(target.raw)).replace("_", " "))}</b>${target.raw.assigned_to !== uid ? ` y la tiene asignada <b>${esc(person(target.raw.assigned_to))}</b>` : ""}.` : "";
+      const focus = target && !mine.some((a) => a.id === target.id) ? `<br><br>Sobre ${link(target)}: está <b>${esc(String(AUDIT_STATUS[auditStatus(target.raw)]?.[0] || auditStatus(target.raw)).toLowerCase())}</b>${target.raw.assigned_to !== uid ? ` y la tiene asignada <b>${esc(person(target.raw.assigned_to))}</b>` : ""}.` : "";
       return { html: steps + (tip ? `<br><br>💡 ${tip}` : "") + list + focus, chips: [target ? `Abre el ${target.code}` : "Pendientes", "¿Qué evidencia pongo?", "¿Qué pasa si algo no cumple?"], rec: target };
     }
 
@@ -364,7 +377,8 @@ export const Yume = {
       const id = has(/\bauditor(es)?\b/) ? "auditor" : has(/parte|linea|producto/) ? "parte" : has(/hallazgo/) ? "hallazgos" : has(/cumplimiento|semanal|semana/) ? "semanal" : null;
       if (!id) return R("¿Qué reporte armo? Te muestro el resumen aquí y lo abres como reporte interactivo 📊", ["Cumplimiento semanal", "Cumplimiento por auditor", "Reporte de hallazgos", "Reporte por parte y línea"]);
       const weeks = Math.min(26, Math.max(1, +(nq.match(/(\d+)\s*semanas?/) || [])[1] || 8));
-      return R(this.dashHTML(id, { weeks }) + (own ? `<br><small>Incluye solo lo asignado a ti.</small>` : ""), Object.entries({ semanal: "Cumplimiento semanal", auditor: "Cumplimiento por auditor", hallazgos: "Reporte de hallazgos", parte: "Reporte por parte y línea" }).filter(([k]) => k !== id).map(([, v]) => v).slice(0, 2));
+      const per = periodFromText(nq), pr = resolvePeriod(per);
+      return R(this.dashHTML(id, pr ? { weeks, ...pr, mode: per.mode, month: per.month } : { weeks }) + (own ? `<br><small>Incluye solo lo asignado a ti.</small>` : ""), Object.entries({ semanal: "Cumplimiento semanal", auditor: "Cumplimiento por auditor", hallazgos: "Reporte de hallazgos", parte: "Reporte por parte y línea" }).filter(([k]) => k !== id).map(([, v]) => v).slice(0, 2));
     }
 
     /* 4 · Cifras, pendientes y resumen */
@@ -374,9 +388,9 @@ export const Yume = {
       return R(`Tienes <b>${P.length}</b> en tu bandeja:<br>${P.slice(0, 5).map((i) => `• <a data-go="${esc(i.href)}">${esc(i.title)}</a>${i.tone === "danger" ? " · <b>urgente</b>" : ""}`).join("<br>")}${P.length > 5 ? `<br>… y ${P.length - 5} más (campana 🔔).` : ""}`, ["Dame un resumen"]);
     }
     if (has(/auditorias?/) && has(/cuant|cuales|vencid|programad|complet|pendiente/)) {
-      const A = visibleA(), st = has(/vencid/) ? "vencida" : has(/programad/) ? "programada" : has(/complet/) ? "completada" : has(/en proceso/) ? "en_proceso" : null;
+      const A = visibleA(), st = has(/con retraso|tarde|atrasad/) && has(/complet|hech|realiz/) ? "completada_tarde" : has(/vencid/) ? "vencida" : has(/programad/) ? "programada" : has(/complet/) ? "completada" : has(/en proceso/) ? "en_proceso" : null;
       const l = st ? A.filter((a) => auditStatus(a) === st) : A;
-      return R(`Hay <b>${l.length}</b> auditoría${l.length === 1 ? "" : "s"}${st ? " " + st.replace("_", " ") + (l.length === 1 ? "" : "s") : ""}${own}.${l.length && l.length <= 5 ? "<br>" + l.map((a) => { const r = C.records().find((x) => x.id === a.id); return `${link(r)} · ${esc(r.title)} · ${fmtDate(a.scheduled_date)}`; }).join("<br>") : ""}`, ["Pendientes"]);
+      return R(`Hay <b>${l.length}</b> auditoría${l.length === 1 ? "" : "s"}${st ? " " + (st === "completada_tarde" ? (l.length === 1 ? "completada con retraso" : "completadas con retraso") : st.replace("_", " ") + (l.length === 1 ? "" : "s")) : ""}${own}.${l.length && l.length <= 5 ? "<br>" + l.map((a) => { const r = C.records().find((x) => x.id === a.id); return `${link(r)} · ${esc(r.title)} · ${fmtDate(a.scheduled_date)}`; }).join("<br>") : ""}`, ["Pendientes"]);
     }
     if (has(/notificacion|quejas?|scar|clientes?/) && has(/cuant|cuales|abiertas?|vencen/)) {
       const N = C.records().filter((r) => r.k === "notificación" && r.status === "abierta");
@@ -434,8 +448,11 @@ export const Yume = {
     const rep = REPORTS[id], d = summary(id, opts);
     const fmt = (v, kind) => (v == null ? "—" : kind === "pct" ? Math.round(v * 100) + "%" : String(v));
     const bars = d.series.length ? `<div class="ybars">${d.series.slice(0, 10).map((s) => { const h = s.h == null ? 0 : Math.max(4, Math.round(s.h * 100)); return `<div title="${esc(s.label)} · ${fmt(s.value, d.fmt)}"><i style="height:${h}%"${s.h == null ? ' class="na"' : ""}></i><span>${esc(String(s.label).slice(0, 9))}</span></div>`; }).join("")}</div>` : "<small>Sin datos para graficar todavía.</small>";
-    return `<div class="ydash"><b>${esc(rep.title)}</b><div class="ykpis">${d.kpis.map((k) => `<div class="${k.tone === "bad" && k.value ? "bad" : ""}"><strong>${fmt(k.value, k.fmt)}</strong><span>${esc(k.label)}</span></div>`).join("")}</div>${bars}<small>${esc(d.note)}</small>
-      <div class="ydl-row"><button type="button" class="ydl" data-rep="${id}" data-act="open" data-weeks="${opts?.weeks || 8}">📊 Abrir reporte</button><button type="button" class="ydl ghost" data-rep="${id}" data-act="save" data-weeks="${opts?.weeks || 8}">⬇ Descargar</button></div></div>`;
+    const sel = opts?.mode === "month" ? opts.month : opts?.mode === "range" ? "range" : "all";
+    const per = `<div class="yper"><select aria-label="Periodo del reporte">${[["all", id === "semanal" ? `Últimas ${opts?.weeks || 8} semanas` : id === "auditor" ? "Hasta 30 días adelante" : "Todo el historial"], ...monthOptions(), ["range", "Rango de fechas…"]].map(([v, l]) => `<option value="${v}" ${v === sel ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>${sel === "range" ? `<span><input type="date" class="yper-from" value="${esc(opts.from)}" aria-label="Desde"><input type="date" class="yper-to" value="${esc(opts.to)}" aria-label="Hasta"></span>` : ""}</div>`;
+    const dopts = esc(JSON.stringify(opts?.from ? { from: opts.from, to: opts.to, label: opts.label } : {}));
+    return `<div class="ydash" data-rid="${id}" data-weeks="${opts?.weeks || 8}"><b>${esc(rep.title)}</b>${per}<div class="ykpis">${d.kpis.map((k) => `<div class="${k.tone === "bad" && k.value ? "bad" : ""}"><strong>${fmt(k.value, k.fmt)}</strong><span>${esc(k.label)}</span></div>`).join("")}</div>${bars}<small>${esc(d.note)}</small>
+      <div class="ydl-row"><button type="button" class="ydl" data-rep="${id}" data-act="open" data-weeks="${opts?.weeks || 8}" data-opts="${dopts}">📊 Abrir reporte</button><button type="button" class="ydl ghost" data-rep="${id}" data-act="save" data-weeks="${opts?.weeks || 8}" data-opts="${dopts}">⬇ Descargar</button></div></div>`;
   },
 
   /** Ficha de una auditoría: lo que se pregunta en piso (parte, producto, línea, proceso, turno…) */
@@ -445,7 +462,7 @@ export const Yume = {
     return `${link(r)} · ${esc(p?.name || p?.audit_type || "Auditoría")} <small>(${esc(p?.audit_type || "")}${a.level ? " · Nivel " + a.level : ""})</small>`
       + row("Número de parte", i.part_number) + row("Producto", i.product_name) + row("Línea / celda", i.line) + row("Cliente", i.client?.name)
       + row("Proceso", i.proc ? `${i.proc.code} · ${i.proc.name}` : i.area?.name) + row("Formato", i.form ? `${i.form.code} · ${i.form.name}` : "") + row("Turno", i.shift ? `Turno ${i.shift}` : "")
-      + `<br>Auditor: <b>${esc(person(a.assigned_to))}</b> · ${fmtDate(a.scheduled_date)} · <b>${esc(String(auditStatus(a)).replace("_", " "))}</b>${a.score != null ? ` · resultado <b>${Number(a.score).toFixed(0)}%</b>` : ""}`
+      + `<br>Auditor: <b>${esc(person(a.assigned_to))}</b> · ${fmtDate(a.scheduled_date)} · <b>${esc(String(AUDIT_STATUS[auditStatus(a)]?.[0] || auditStatus(a)).toLowerCase())}</b>${a.score != null ? ` · resultado <b>${Number(a.score).toFixed(0)}%</b>` : ""}`
       + (fs.length ? `<br>Hallazgos generados: ${fs.map((f) => link(C.records().find((x) => x.id === f.id))).join(", ")}` : "");
   },
 

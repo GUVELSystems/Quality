@@ -29,7 +29,7 @@ const MAPS = {
   ACTION_STATUS: { pendiente: ["Pendiente", "Pending"], en_proceso: ["En proceso", "In progress"], completada: ["Completada", "Completed"], verificada: ["Verificada", "Verified"] },
   NOTIF_TYPE: { queja: ["Queja", "Complaint"], devolucion: ["Devolución", "Return"], scar: ["SCAR / Acción correctiva", "SCAR / Corrective Action"], alerta: ["Alerta de calidad", "Quality alert"], auditoria_cliente: ["Auditoría de cliente", "Customer audit"] },
   NOTIF_STATUS: { recibida: ["Recibida", "Received"], contencion: ["Contención", "Containment"], analisis: ["Análisis", "Analysis"], respuesta_enviada: ["Respuesta enviada", "Response sent"], cerrada: ["Cerrada", "Closed"] },
-  AUDIT_STATUS: { programada: ["Programada", "Scheduled"], en_proceso: ["En proceso", "In progress"], completada: ["Completada", "Completed"], vencida: ["Vencida", "Overdue"], cancelada: ["Cancelada", "Cancelled"] },
+  AUDIT_STATUS: { programada: ["Programada", "Scheduled"], en_proceso: ["En proceso", "In progress"], completada: ["Completada", "Completed"], completada_tarde: ["Completada con retraso", "Completed late"], vencida: ["Vencida", "Overdue"], cancelada: ["Cancelada", "Cancelled"] },
   RISK_STATUS: { identificado: ["Identificado", "Identified"], mitigando: ["Mitigando", "Mitigating"], aceptado: ["Aceptado", "Accepted"], cerrado: ["Cerrado", "Closed"] },
   OPP_STATUS: { identificada: ["Identificada", "Identified"], evaluada: ["Evaluada", "Evaluated"], en_ejecucion: ["En ejecución", "In progress"], implementada: ["Implementada", "Implemented"], descartada: ["Descartada", "Discarded"] },
   EFFORT: { bajo: ["Bajo", "Low"], medio: ["Medio", "Medium"], alto: ["Alto", "High"] },

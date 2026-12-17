@@ -278,6 +278,7 @@ function renderRegistroDetail(root, id) {
           ${req?.comments ? dl("Comentarios", esc(req.comments)) : ""}
         </dl>
       </div>
+      ${db.rows("attachments").some((a) => a.entity === "inspection_record" && a.entity_id === r.id && a.ref === "envio") ? `<div class="panel" style="padding:14px 16px">${attachmentsSection("inspection_record", r.id, { ref: "envio", title: "Archivos adicionales enviados", canEdit: false })}</div>` : ""}
       <div class="panel insp-rec-meas" style="padding:14px 16px">
         <h3 class="insp-h3">Mediciones${pieces > 1 ? ` <small class="muted">(${pieces} piezas solicitadas)</small>` : ""}</h3>
         ${editing ? `<div class="note" style="margin-bottom:12px"><b>Modo corrección (administrador).</b> Corrige las mediciones que se capturaron mal y da clic en <b>Guardar corrección</b>. Se pedirá el motivo y quedará registrado quién y cuándo lo corrigió.</div>` : ""}
@@ -730,21 +731,60 @@ on("insp-rec-confirm", (el) => {
   const r = db.get("inspection_records", el.dataset.id);
   const env = collectEnv(r), envErr = envProblem(env);
   if (envErr) { toast(envErr, "danger"); document.querySelector('[data-input="insr-env"]')?.focus(); return; }
-  openForm({
+  const extra = [];   // archivos adicionales que viajan en el correo y quedan guardados en el registro
+  const dlg = openForm({
     eyebrow: r.code, title: "Añadir destinatario", submitLabel: "Confirmar y enviar", size: "wide",
     fields: [{ name: "cc", label: "Destinatarios adicionales (separados por coma)", span2: true, placeholder: "calidad@empresa.com, supervisor@empresa.com" }],
     intro: `<div class="note" style="margin-bottom:14px">Se enviará un solo correo con el resultado a <b>${esc(db.get("inspection_requests", r.request_id)?.requester_email || "el solicitante")}</b>, junto con los destinatarios que agregues aquí.</div>`,
     onSubmit: async (v) => {
       const cc = (v.cc || "").split(",").map((s) => s.trim()).filter(Boolean);
+      const bad = cc.find((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+      if (bad) throw new Error(`"${bad}" no parece un correo válido.`);
+      const total = extra.reduce((s, f) => s + f.size, 0);
+      if (total > EXTRA_MAX) throw new Error(`Los archivos adicionales suman ${(total / 1048576).toFixed(1)} MB; el máximo por correo es ${EXTRA_MAX / 1048576} MB.`);
       const { measurements, allOk, any } = collectMeasurements(r);
       await db.update("inspection_records", r.id, { measurements, overall_result: any ? (allOk ? "cumple" : "no_cumple") : r.overall_result, status: "enviado", sent_at: new Date().toISOString(), sent_by: db.state.profile.id, cc_emails: cc, ...env });
       clearMeasDrafts(r.id); clearEnvDrafts(r.id);
+      // Archivos adicionales: se resguardan en el registro (Evidencias) y viajan en el mismo correo
+      const failed = [];
+      for (const file of extra) {
+        try { await db.addAttachment({ entity: "inspection_record", entity_id: r.id, ref: "envio", file }); }
+        catch (e) { failed.push(`${file.name}: ${e.message}`); }
+      }
+      if (failed.length) toast(`No se pudo guardar en el registro: ${failed.join(" · ")}`, "danger");
+      let files = [];
+      try { files = await Promise.all(extra.map(async (f) => ({ filename: f.name, content: await fileBase64(f) }))); } catch { /* se envía sin ellos */ }
       const sent = db.get("inspection_records", r.id);
       let pdfBase64 = null;
       try { pdfBase64 = await resultPdf(sent, false); }   // resultados + hoja horizontal con el dibujo
       catch { /* si el PDF falla, igual se manda el correo sin adjunto */ }
-      try { await db.sendInspectionResult(r.id, cc, pdfBase64); } catch (e) { toast("El registro se cerró, pero el correo no se pudo enviar: " + e.message, "danger"); await rerender(); return; }
-      toast("Registro confirmado y enviado", "ok"); await rerender();
+      try { await db.sendInspectionResult(r.id, cc, pdfBase64, files); } catch (e) { toast("El registro se cerró, pero el correo no se pudo enviar: " + e.message, "danger"); await rerender(); return; }
+      toast(extra.length ? `Registro confirmado y enviado con ${extra.length} archivo(s) adicional(es)` : "Registro confirmado y enviado", "ok"); await rerender();
     },
   });
+  /* «+ Adjuntar archivo»: lista local; nada se sube hasta confirmar */
+  const box = document.createElement("div");
+  box.className = "send-att";
+  dlg.el.querySelector("form").after(box);
+  const paint = () => {
+    box.innerHTML = `<div class="send-att-head"><span>Archivos adicionales <small class="muted">(opcional)</small></span>
+      <label class="btn sm">${icon("plus")} Adjuntar archivo<input type="file" multiple class="sr-file-input" accept="${db.ATTACH_ACCEPT}"></label></div>
+      ${extra.length ? `<ul class="send-att-list">${extra.map((f, i) => `<li>${icon("form")}<span><b>${esc(f.name)}</b><small>${f.size >= 1048576 ? (f.size / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(f.size / 1024)) + " KB"}</small></span><button type="button" class="att-x" data-i="${i}" aria-label="Quitar ${esc(f.name)}">${icon("close")}</button></li>`).join("")}</ul>`
+        : `<small class="muted">Se envían en el mismo correo y quedan guardados en el registro. Imágenes, PDF, Office, TXT o CSV · máx. ${EXTRA_MAX / 1048576} MB en total.</small>`}`;
+  };
+  box.addEventListener("change", (e) => {
+    const inp = e.target.closest('input[type="file"]'); if (!inp) return;
+    for (const f of inp.files) {
+      if (!EXTRA_OK.test(f.name)) { toast(`${f.name}: tipo de archivo no permitido.`, "danger"); continue; }
+      if (!extra.some((x) => x.name === f.name && x.size === f.size)) extra.push(f);
+    }
+    const total = extra.reduce((s, f) => s + f.size, 0);
+    if (total > EXTRA_MAX) toast(`Los archivos suman ${(total / 1048576).toFixed(1)} MB; el máximo es ${EXTRA_MAX / 1048576} MB. Quita alguno.`, "danger");
+    paint();
+  });
+  box.addEventListener("click", (e) => { const x = e.target.closest("[data-i]"); if (x) { extra.splice(+x.dataset.i, 1); paint(); } });
+  paint();
 });
+const EXTRA_MAX = 10 * 1024 * 1024;
+const EXTRA_OK = /\.(jpe?g|png|webp|gif|pdf|docx?|xlsx?|pptx?|txt|csv)$/i;
+const fileBase64 = (f) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1] || ""); fr.onerror = rej; fr.readAsDataURL(f); });

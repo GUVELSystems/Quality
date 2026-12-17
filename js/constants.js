@@ -56,6 +56,7 @@ export const AUDIT_STATUS = {
   programada: ["Programada", "info"],
   en_proceso: ["En proceso", "warn"],
   completada: ["Completada", "ok"],
+  completada_tarde: ["Completada con retraso", "warn"],   // derivado: se completó cuando ya estaba vencida
   vencida: ["Vencida", "danger"],
   cancelada: ["Cancelada", "neutral"],
 };

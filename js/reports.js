@@ -11,8 +11,9 @@
 import * as db from "./db.js";
 import { auditInfo, findingWs, WS_LABEL } from "./scope.js";
 import { stageOf, isEightD, dLabel, STAGE_LABEL, STAGE_LABEL_INTERNAL, isInternal, overdueKind, classOf } from "./workflow.js";
-import { auditStatus } from "./modules/audits.js";
-import { today, addDays, mondayOf, fmtDate } from "./utils.js";
+import { auditStatus, completedLate } from "./modules/audits.js";
+import { today, addDays, mondayOf, fmtDate, daysBetween } from "./utils.js";
+import { inPeriod } from "./period.js";
 import { AUDIT_STATUS } from "./constants.js";
 
 // El reporte descargado se abre sin el portal: el logo viaja incrustado (data URL), no como ruta relativa
@@ -32,8 +33,10 @@ const fLabel = (f) => (isEightD(f) ? dLabel(f.status, f) : isInternal(f) ? STAGE
 const areaOf = (f) => f.area || db.get("areas", f.area_id)?.name || "Sin área";
 const due = (a) => a.status === "completada" || a.scheduled_date <= today();   // "ya debía hacerse"
 const scoreOf = (a) => (a.status === "completada" && a.score != null && !isNaN(Number(a.score)) ? Number(a.score) / 100 : null);
-const stTone = { completada: "ok", vencida: "bad", en_proceso: "warn", programada: "info" };
+const stTone = { completada: "ok", completada_tarde: "warn", vencida: "bad", en_proceso: "warn", programada: "info" };
 const C = { cyan: "#0CC0DF", navy: "#0F1B2D", red: "#E83B3B", amber: "#E9A21F", green: "#1B9E77", grey: "#B7C5D3", lilac: "#7C5CFF" };
+/** Periodo opcional de los reportes: opts.from / opts.to (AAAA-MM-DD) y opts.label */
+const periodOf = (o) => (o?.from && o?.to ? { from: o.from, to: o.to, label: o.label || `${fmtDate(o.from)} – ${fmtDate(o.to)}` } : null);
 const variantsBy = (items, keyFn, all = "Todos") => { const keys = [...new Set(items.map(keyFn))].filter(Boolean).sort(); return [[all, items], ...keys.map((k) => [k, items.filter((x) => keyFn(x) === k)])]; };
 
 function auditTable(A) {
@@ -44,44 +47,50 @@ function auditTable(A) {
 export const REPORTS = {
   semanal: {
     title: "Cumplimiento semanal de auditorías",
-    build({ weeks = 8 } = {}) {
-      const end = mondayOf(today()), starts = Array.from({ length: weeks }, (_, i) => addDays(end, -7 * (weeks - 1 - i)));
-      const inRange = auditsInScope().filter((a) => a.scheduled_date >= starts[0] && a.scheduled_date <= addDays(end, 6));
+    build(opts = {}) {
+      const R = periodOf(opts);
+      const end = mondayOf(R ? R.to : today());
+      const weeks = R ? Math.min(53, Math.round(daysBetween(mondayOf(R.from), end) / 7) + 1) : Math.min(26, Math.max(1, +opts.weeks || 8));
+      const starts = Array.from({ length: weeks }, (_, i) => addDays(end, -7 * (weeks - 1 - i)));
+      const lo = R ? R.from : starts[0], hi = R ? R.to : addDays(end, 6);
+      const inRange = auditsInScope().filter((a) => a.scheduled_date >= lo && a.scheduled_date <= hi);
       const variant = (A) => {
-        const wk = starts.map((w) => { const l = A.filter((a) => a.scheduled_date >= w && a.scheduled_date <= addDays(w, 6)), comp = l.filter((a) => a.status === "completada").length, venc = l.filter((a) => auditStatus(a) === "vencida").length;
-          return { w, label: fmtDate(w).replace(/ \d{4}$/, ""), prog: l.length, comp, venc, pend: l.length - comp - venc, pct: pct(comp, l.filter(due).length) }; });
+        const wk = starts.map((w) => { const l = A.filter((a) => a.scheduled_date >= w && a.scheduled_date <= addDays(w, 6)), comp = l.filter((a) => a.status === "completada").length, venc = l.filter((a) => auditStatus(a) === "vencida").length, tarde = l.filter(completedLate).length;
+          return { w, label: fmtDate(w).replace(/ \d{4}$/, ""), prog: l.length, comp, tarde, venc, pend: l.length - comp - venc, pct: pct(comp, l.filter(due).length) }; });
         const comp = A.filter((a) => a.status === "completada").length, base = A.filter(due).length, sc = A.map(scoreOf).filter((x) => x != null);
         return {
           kpis: [{ label: "Cumplimiento", value: pct(comp, base), fmt: "pct", tone: pct(comp, base) >= .9 ? "ok" : pct(comp, base) >= .7 ? "warn" : "bad", hint: `${comp} de ${base} que ya debían hacerse` }, { label: "Programadas", value: A.length, hint: `${weeks} semanas` }, { label: "Vencidas", value: A.filter((a) => auditStatus(a) === "vencida").length, tone: "bad", hint: "Sin completar a tiempo" }, { label: "Resultado promedio", value: avg(sc), fmt: "pct", hint: `${sc.length} auditorías calificadas` }],
           charts: [{ type: "bars", title: "Auditorías por semana", wide: true, stacked: true, labels: wk.map((x) => x.label), series: [{ name: "Completadas", values: wk.map((x) => x.comp), color: C.cyan }, { name: "Pendientes", values: wk.map((x) => x.pend), color: C.grey }, { name: "Vencidas", values: wk.map((x) => x.venc), color: C.red }, { name: "% Cumplimiento", values: wk.map((x) => x.pct), color: C.navy, line: true }] }],
-          tables: [{ title: "Resumen semanal", columns: [{ h: "Semana", k: "w" }, { h: "Programadas", k: "prog", num: true }, { h: "Completadas", k: "comp", num: true }, { h: "Pendientes", k: "pend", num: true }, { h: "Vencidas", k: "venc", num: true }, { h: "% Cumplimiento", k: "pct", fmt: "pct", num: true, bar: true }], rows: wk.map((x) => ({ ...x, w: `${fmtDate(x.w)} – ${fmtDate(addDays(x.w, 6))}` })) }, auditTable(A)],
+          tables: [{ title: "Resumen semanal", columns: [{ h: "Semana", k: "w" }, { h: "Programadas", k: "prog", num: true }, { h: "Completadas", k: "comp", num: true }, { h: "Con retraso", k: "tarde", num: true }, { h: "Pendientes", k: "pend", num: true }, { h: "Vencidas", k: "venc", num: true }, { h: "% Cumplimiento", k: "pct", fmt: "pct", num: true, bar: true }], rows: wk.map((x) => ({ ...x, w: `${fmtDate(x.w)} – ${fmtDate(addDays(x.w, 6))}` })) }, auditTable(A)],
         };
       };
-      return { subtitle: `Últimas ${weeks} semanas · ${fmtDate(starts[0])} – ${fmtDate(addDays(end, 6))}`, filterLabel: "Tipo de auditoría", note: "% de cumplimiento = auditorías completadas ÷ las que ya debían hacerse (fecha programada vencida o completadas).", variants: variantsBy(inRange, typeOf).map(([k, A]) => [k, variant(A)]) };
+      return { subtitle: R ? `${R.label} · ${weeks} semana${weeks === 1 ? "" : "s"}` : `Últimas ${weeks} semanas · ${fmtDate(starts[0])} – ${fmtDate(addDays(end, 6))}`, filterLabel: "Tipo de auditoría", note: "% de cumplimiento = auditorías completadas ÷ las que ya debían hacerse (fecha programada vencida o completadas).", variants: variantsBy(inRange, typeOf).map(([k, A]) => [k, variant(A)]) };
     },
   },
   auditor: {
     title: "Cumplimiento por auditor",
-    build() {
-      const all = auditsInScope().filter((a) => a.scheduled_date <= addDays(today(), 30));
+    build(opts = {}) {
+      const R = periodOf(opts);
+      const all = auditsInScope().filter((a) => (R ? inPeriod(a.scheduled_date, R) : a.scheduled_date <= addDays(today(), 30)));
       const variant = (A) => {
         const by = new Map(); A.forEach((a) => by.set(a.assigned_to || "", [...(by.get(a.assigned_to || "") || []), a]));
         const rows = [...by.entries()].map(([id, l]) => { const c = l.filter((a) => a.status === "completada").length, sc = l.map(scoreOf).filter((x) => x != null);
-          return { who: person(id), n: l.length, comp: c, venc: l.filter((a) => auditStatus(a) === "vencida").length, pct: pct(c, l.filter(due).length), score: avg(sc) }; }).sort((x, y) => (y.pct ?? -1) - (x.pct ?? -1));
+          return { who: person(id), n: l.length, comp: c, tarde: l.filter(completedLate).length, venc: l.filter((a) => auditStatus(a) === "vencida").length, pct: pct(c, l.filter(due).length), score: avg(sc) }; }).sort((x, y) => (y.pct ?? -1) - (x.pct ?? -1));
         const c = A.filter((a) => a.status === "completada").length, b = A.filter(due).length;
         return {
           kpis: [{ label: "Cumplimiento global", value: pct(c, b), fmt: "pct", tone: pct(c, b) >= .9 ? "ok" : pct(c, b) >= .7 ? "warn" : "bad" }, { label: "Auditores", value: rows.length }, { label: "Auditorías", value: A.length }, { label: "Vencidas", value: A.filter((a) => auditStatus(a) === "vencida").length, tone: "bad" }],
           charts: [{ type: "hbars", title: "% de cumplimiento", fmt: "pct", labels: rows.map((r) => r.who), values: rows.map((r) => r.pct), color: C.cyan }, { type: "hbars", title: "Resultado promedio", fmt: "pct", labels: rows.map((r) => r.who), values: rows.map((r) => r.score), color: C.lilac }],
-          tables: [{ title: "Por auditor", columns: [{ h: "Auditor", k: "who" }, { h: "Asignadas", k: "n", num: true }, { h: "Completadas", k: "comp", num: true }, { h: "Vencidas", k: "venc", num: true }, { h: "% Cumplimiento", k: "pct", fmt: "pct", num: true, bar: true }, { h: "Resultado promedio", k: "score", fmt: "pct", num: true }], rows }, auditTable(A)],
+          tables: [{ title: "Por auditor", columns: [{ h: "Auditor", k: "who" }, { h: "Asignadas", k: "n", num: true }, { h: "Completadas", k: "comp", num: true }, { h: "Con retraso", k: "tarde", num: true }, { h: "Vencidas", k: "venc", num: true }, { h: "% Cumplimiento", k: "pct", fmt: "pct", num: true, bar: true }, { h: "Resultado promedio", k: "score", fmt: "pct", num: true }], rows }, auditTable(A)],
         };
       };
-      return { subtitle: "Auditorías programadas hasta los próximos 30 días", filterLabel: "Tipo de auditoría", note: "Resultado promedio = calificación de las auditorías completadas.", variants: variantsBy(all, typeOf).map(([k, A]) => [k, variant(A)]) };
+      return { subtitle: R ? `Auditorías programadas en ${R.label}` : "Auditorías programadas hasta los próximos 30 días", filterLabel: "Tipo de auditoría", note: "Resultado promedio = calificación de las auditorías completadas.", variants: variantsBy(all, typeOf).map(([k, A]) => [k, variant(A)]) };
     },
   },
   hallazgos: {
     title: "Hallazgos por área y clasificación",
-    build() {
-      const all = findingsInScope();
+    build(opts = {}) {
+      const R = periodOf(opts);
+      const all = findingsInScope().filter((f) => inPeriod(f.created_at, R));
       const variant = (F) => {
         const open = F.filter((f) => f.status !== "cerrado"), late = F.filter((f) => overdueKind(f));
         const areas = [...new Set(F.map(areaOf))].sort((a, b) => F.filter((f) => areaOf(f) === b && f.status !== "cerrado").length - F.filter((f) => areaOf(f) === a && f.status !== "cerrado").length);
@@ -99,13 +108,14 @@ export const REPORTS = {
             rows: F.map((f) => ({ code: f.code, title: f.title, mod: WS_LABEL[findingWs(f)] || "", stage: fLabel(f), cls: classOf(f)?.code || "—", area: areaOf(f), who: person(f.owner_id), due: f.due_date || "—", st: f.status === "cerrado" ? ["Cerrado", "ok"] : overdueKind(f) ? ["Vencido", "bad"] : ["En tiempo", "info"] })) }],
         };
       };
-      return { subtitle: `Corte al ${fmtDate(today())}`, filterLabel: "Módulo", note: "“Plazo vencido” = el reloj de cierre de acciones o de verificación ya se pasó.", variants: variantsBy(all, (f) => WS_LABEL[findingWs(f)]).map(([k, F]) => [k, variant(F)]) };
+      return { subtitle: R ? `Registrados en ${R.label} · corte al ${fmtDate(today())}` : `Corte al ${fmtDate(today())}`, filterLabel: "Módulo", note: "“Plazo vencido” = el reloj de cierre de acciones o de verificación ya se pasó.", variants: variantsBy(all, (f) => WS_LABEL[findingWs(f)]).map(([k, F]) => [k, variant(F)]) };
     },
   },
   parte: {
     title: "Resultados por número de parte y línea",
-    build() {
-      const all = auditsInScope().filter((a) => auditInfo(a).part_number || auditInfo(a).line), F = findingsInScope();
+    build(opts = {}) {
+      const R = periodOf(opts);
+      const all = auditsInScope().filter((a) => (auditInfo(a).part_number || auditInfo(a).line) && inPeriod(a.scheduled_date, R)), F = findingsInScope();
       const variant = (A) => {
         const m = new Map();
         A.forEach((a) => { const i = auditInfo(a), k = `${i.part_number || "—"}|${i.line || "—"}`; const g = m.get(k) || { part: i.part_number || "—", product: i.product_name || "", line: i.line || "—", client: i.client?.name || "—", list: [] }; g.list.push(a); m.set(k, g); });
@@ -117,7 +127,7 @@ export const REPORTS = {
           tables: [{ title: "Por número de parte y línea", search: true, columns: [{ h: "Número de parte", k: "part", mono: true }, { h: "Producto", k: "product" }, { h: "Línea / celda", k: "line" }, { h: "Cliente", k: "client" }, { h: "Auditorías", k: "n", num: true }, { h: "Completadas", k: "comp", num: true }, { h: "Resultado promedio", k: "score", fmt: "pct", num: true, bar: true }, { h: "Hallazgos", k: "fnd", num: true }, { h: "Abiertos", k: "open", num: true }], rows }, auditTable(A)],
         };
       };
-      return { subtitle: "Datos de producto heredados del formato de cada auditoría", filterLabel: "Cliente", note: "El número de parte, producto, línea y cliente vienen del formato asignado a cada auditoría.", variants: variantsBy(all, (a) => auditInfo(a).client?.name).map(([k, A]) => [k, variant(A)]) };
+      return { subtitle: R ? `Auditorías programadas en ${R.label} · datos de producto del formato` : "Datos de producto heredados del formato de cada auditoría", filterLabel: "Cliente", note: "El número de parte, producto, línea y cliente vienen del formato asignado a cada auditoría.", variants: variantsBy(all, (a) => auditInfo(a).client?.name).map(([k, A]) => [k, variant(A)]) };
     },
   },
 };

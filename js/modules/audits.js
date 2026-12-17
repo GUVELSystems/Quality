@@ -29,12 +29,15 @@ const TYPE_INFO = {
 const FREQ_INFO = [["Semanal", "Semanal", "7 días"], ["Quincenal", "Quincenal", "15 días"], ["Mensual", "Mensual", "1 mes"], ["Custom", "Personalizado", "Tú eliges"]];
 const MAX_CUSTOM_DAYS = 92;
 
-/** Estado efectivo: una auditoría pendiente fuera de plazo se muestra como vencida */
+/** Límite de una auditoría: su hora límite (due_at) o el final del día programado */
+export const auditLimit = (a) => (a.due_at ? new Date(a.due_at) : new Date(a.scheduled_date + "T23:59:59"));
+/** ¿Se completó cuando ya estaba vencida? */
+export const completedLate = (a) => a.status === "completada" && !!a.completed_at && new Date(a.completed_at) > auditLimit(a);
+/** Estado efectivo: una auditoría pendiente fuera de plazo se muestra como vencida, y una que se
+ *  completó después de su límite como "completada con retraso" (en la base sigue siendo "completada") */
 export function auditStatus(a) {
-  if (["programada", "en_proceso"].includes(a.status)) {
-    const limit = a.due_at ? new Date(a.due_at) : new Date(a.scheduled_date + "T23:59:59");
-    if (limit < new Date()) return "vencida";
-  }
+  if (["programada", "en_proceso"].includes(a.status) && auditLimit(a) < new Date()) return "vencida";
+  if (completedLate(a)) return "completada_tarde";
   return a.status;
 }
 const itemsOf = (formId) => db.rows("form_items").filter((i) => i.form_id === formId).sort((a, b) => a.position - b.position);
